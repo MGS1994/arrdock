@@ -1,0 +1,7 @@
+ArrDock v1.3.0
+- New Library tab (Series | Movies | Add) replacing Search in Obsidian Poster Bento style
+- Privacy-first PosterLoader (zero extra dependencies, OkHttp + LruCache + disk cache, X-Api-Key auth for local /api/v3/MediaCover posters)
+- List <-> 3-column Poster Grid toggle with filters, sorting, and search-as-you-type
+- Show & Movie Details sheets with Search Missing, Refresh/Scan, Monitor toggle, and Season search controls
+- Safe Delete dialog with disk space freed, Delete files toggle (default OFF), and Import List Exclusion toggle
+- Posters added to Quick Search & Add results

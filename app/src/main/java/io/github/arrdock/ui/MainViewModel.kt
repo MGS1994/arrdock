@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.arrdock.ArrDockApp
+import io.github.arrdock.core.media.PosterLoader
+import io.github.arrdock.core.model.LibraryMovie
+import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.RootFolder
@@ -25,6 +28,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val configs: StateFlow<Map<ServiceType, ServiceConfig>> = container.credentialStore.configs
     val pollingSeconds: StateFlow<Int> = container.credentialStore.pollingIntervalSeconds
+    val posterLoader: PosterLoader = container.posterLoader
+
+    // Library state (cached in memory for instant browsing)
+    private val _seriesList = MutableStateFlow<List<LibrarySeries>>(emptyList())
+    val seriesList: StateFlow<List<LibrarySeries>> = _seriesList.asStateFlow()
+
+    private val _moviesList = MutableStateFlow<List<LibraryMovie>>(emptyList())
+    val moviesList: StateFlow<List<LibraryMovie>> = _moviesList.asStateFlow()
+
+    private val _isLoadingLibrary = MutableStateFlow(false)
+    val isLoadingLibrary: StateFlow<Boolean> = _isLoadingLibrary.asStateFlow()
+
+    private val _libraryStatus = MutableStateFlow<String?>(null)
+    val libraryStatus: StateFlow<String?> = _libraryStatus.asStateFlow()
 
     private val _snapshot = MutableStateFlow(CockpitSnapshot())
     val snapshot: StateFlow<CockpitSnapshot> = _snapshot.asStateFlow()
@@ -180,6 +197,140 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchType.value = type
         _searchResults.value = emptyList()
         _searchStatus.value = null
+    }
+
+    fun loadLibrary() {
+        viewModelScope.launch {
+            _isLoadingLibrary.value = true
+            _libraryStatus.value = null
+            val sonarrCfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            val radarrCfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            if (sonarrCfg.isConfigured) {
+                when (val res = container.sonarrRepository.getSeries(sonarrCfg)) {
+                    is ApiResult.Success -> _seriesList.value = res.data
+                    is ApiResult.Error -> _libraryStatus.value = res.message
+                }
+            }
+            if (radarrCfg.isConfigured) {
+                when (val res = container.radarrRepository.getMovies(radarrCfg)) {
+                    is ApiResult.Success -> _moviesList.value = res.data
+                    is ApiResult.Error -> _libraryStatus.value = _libraryStatus.value ?: res.message
+                }
+            }
+            _isLoadingLibrary.value = false
+        }
+    }
+
+    fun clearLibraryStatus() {
+        _libraryStatus.value = null
+    }
+
+    fun toggleSeriesMonitored(series: LibrarySeries) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            val target = !series.monitored
+            when (val res = container.sonarrRepository.toggleSeriesMonitored(cfg, series.id, target)) {
+                is ApiResult.Success -> {
+                    _seriesList.value = _seriesList.value.map {
+                        if (it.id == series.id) it.copy(monitored = target) else it
+                    }
+                    _libraryStatus.value = "${series.title}: ${if (target) "Monitored" else "Unmonitored"}"
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun searchMissingSeries(series: LibrarySeries) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.triggerSeriesSearchMissing(cfg, series.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Searching missing episodes for ${series.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun searchSeason(series: LibrarySeries, seasonNumber: Int) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.triggerSeasonSearch(cfg, series.id, seasonNumber)) {
+                is ApiResult.Success -> _libraryStatus.value = "Searching Season $seasonNumber of ${series.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun refreshSeries(series: LibrarySeries) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.triggerSeriesRefresh(cfg, series.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Refreshing & rescanning ${series.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun deleteSeries(series: LibrarySeries, deleteFiles: Boolean, addExclusion: Boolean) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.deleteSeries(cfg, series.id, deleteFiles, addExclusion)) {
+                is ApiResult.Success -> {
+                    _seriesList.value = _seriesList.value.filterNot { it.id == series.id }
+                    _libraryStatus.value = if (deleteFiles) "Deleted ${series.title} and files." else "Removed ${series.title}."
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun toggleMovieMonitored(movie: LibraryMovie) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            val target = !movie.monitored
+            when (val res = container.radarrRepository.toggleMovieMonitored(cfg, movie.id, target)) {
+                is ApiResult.Success -> {
+                    _moviesList.value = _moviesList.value.map {
+                        if (it.id == movie.id) it.copy(monitored = target) else it
+                    }
+                    _libraryStatus.value = "${movie.title}: ${if (target) "Monitored" else "Unmonitored"}"
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun searchMovie(movie: LibraryMovie) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            when (val res = container.radarrRepository.triggerMovieSearch(cfg, movie.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Searching for ${movie.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun refreshMovie(movie: LibraryMovie) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            when (val res = container.radarrRepository.triggerMovieRefresh(cfg, movie.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Refreshing & rescanning ${movie.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun deleteMovie(movie: LibraryMovie, deleteFiles: Boolean, addExclusion: Boolean) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            when (val res = container.radarrRepository.deleteMovie(cfg, movie.id, deleteFiles, addExclusion)) {
+                is ApiResult.Success -> {
+                    _moviesList.value = _moviesList.value.filterNot { it.id == movie.id }
+                    _libraryStatus.value = if (deleteFiles) "Deleted ${movie.title} and files." else "Removed ${movie.title}."
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
     }
 
     fun searchMedia(query: String) {

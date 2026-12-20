@@ -46,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.ObsidianTokens
+import io.github.arrdock.core.media.PosterImage
+import io.github.arrdock.core.media.PosterLoader
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
@@ -64,6 +66,7 @@ fun SearchAddScreen(
     preferredProfileId: Int? = null,
     preferredFolder: String? = null,
     isLoadingAddOptions: Boolean,
+    posterLoader: PosterLoader? = null,
     onSelectType: (ServiceType) -> Unit,
     onSearch: (String) -> Unit,
     onRequestAddOptions: (ServiceType) -> Unit,
@@ -145,6 +148,17 @@ fun SearchAddScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
+                            if (posterLoader != null) {
+                                PosterImage(
+                                    loader = posterLoader,
+                                    url = item.posterUrl,
+                                    title = item.title,
+                                    cornerRadius = 10.dp,
+                                    accentColor = if (item.type == ServiceType.SONARR) ObsidianTokens.Cyan else ObsidianTokens.Emerald,
+                                    modifier = Modifier.width(48.dp).height(72.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = buildString {

@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -27,17 +27,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.arrdock.core.design.ObsidianTheme
 import io.github.arrdock.core.design.ObsidianTokens
+import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.ui.MainViewModel
 import io.github.arrdock.ui.cockpit.CockpitScreen
+import io.github.arrdock.ui.library.LibraryScreen
 import io.github.arrdock.ui.queue.QueueScreen
-import io.github.arrdock.ui.search.SearchAddScreen
 import io.github.arrdock.ui.settings.SettingsScreen
 
 private enum class ArrDockTab(val label: String, val icon: ImageVector) {
     COCKPIT("Cockpit", Icons.Rounded.Dashboard),
     QUEUE("Queue", Icons.Rounded.Download),
-    SEARCH("Search", Icons.Rounded.Search),
+    LIBRARY("Library", Icons.Rounded.VideoLibrary),
     SETTINGS("Settings", Icons.Rounded.Settings)
 }
 
@@ -64,6 +65,11 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val isManualRefreshing by vm.isManualRefreshing.collectAsState()
     val configs by vm.configs.collectAsState()
     val pollingSeconds by vm.pollingSeconds.collectAsState()
+
+    val seriesList by vm.seriesList.collectAsState()
+    val moviesList by vm.moviesList.collectAsState()
+    val isLoadingLibrary by vm.isLoadingLibrary.collectAsState()
+    val libraryStatus by vm.libraryStatus.collectAsState()
 
     val searchType by vm.searchType.collectAsState()
     val searchResults by vm.searchResults.collectAsState()
@@ -141,18 +147,35 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onDelete = vm::deleteTorrent,
                 modifier = mod
             )
-            ArrDockTab.SEARCH -> SearchAddScreen(
-                selectedType = searchType,
-                results = searchResults,
+            ArrDockTab.LIBRARY -> LibraryScreen(
+                posterLoader = vm.posterLoader,
+                sonarrConfig = configs[ServiceType.SONARR] ?: ServiceConfig(type = ServiceType.SONARR),
+                radarrConfig = configs[ServiceType.RADARR] ?: ServiceConfig(type = ServiceType.RADARR),
+                seriesList = seriesList,
+                moviesList = moviesList,
+                isLoadingLibrary = isLoadingLibrary,
+                libraryStatus = libraryStatus,
+                onRefreshLibrary = vm::loadLibrary,
+                onToggleSeriesMonitored = vm::toggleSeriesMonitored,
+                onSearchMissingSeries = vm::searchMissingSeries,
+                onSearchSeason = vm::searchSeason,
+                onRefreshSeries = vm::refreshSeries,
+                onDeleteSeries = vm::deleteSeries,
+                onToggleMovieMonitored = vm::toggleMovieMonitored,
+                onSearchMovie = vm::searchMovie,
+                onRefreshMovie = vm::refreshMovie,
+                onDeleteMovie = vm::deleteMovie,
+                searchType = searchType,
+                searchResults = searchResults,
                 isSearching = isSearching,
-                statusMessage = searchStatus,
+                searchStatus = searchStatus,
                 addProfiles = addProfiles,
                 addFolders = addFolders,
                 preferredProfileId = preferredProfileId,
                 preferredFolder = preferredFolder,
                 isLoadingAddOptions = isLoadingAddOptions,
-                onSelectType = vm::selectSearchType,
-                onSearch = vm::searchMedia,
+                onSelectSearchType = vm::selectSearchType,
+                onSearchMedia = vm::searchMedia,
                 onRequestAddOptions = vm::loadAddOptions,
                 onConfirmAdd = vm::confirmAdd,
                 modifier = mod

@@ -148,7 +148,54 @@ data class MediaSearchResult(
     val year: Int?,
     val overview: String?,
     val status: String?,
-    val alreadyAdded: Boolean
+    val alreadyAdded: Boolean,
+    val posterUrl: String? = null
+)
+
+data class SeasonSummary(
+    val seasonNumber: Int,
+    val monitored: Boolean,
+    val episodeFileCount: Int,
+    val totalEpisodeCount: Int,
+    val sizeOnDisk: Long
+)
+
+data class LibrarySeries(
+    val id: Int,
+    val title: String,
+    val year: Int?,
+    val status: String,
+    val network: String?,
+    val overview: String?,
+    val monitored: Boolean,
+    val qualityProfileId: Int,
+    val rootFolderPath: String,
+    val episodeFileCount: Int,
+    val totalEpisodeCount: Int,
+    val sizeOnDisk: Long,
+    val posterUrl: String?,
+    val seasons: List<SeasonSummary>
+) {
+    val completionFraction: Float
+        get() = if (totalEpisodeCount > 0) (episodeFileCount.toFloat() / totalEpisodeCount.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val hasMissing: Boolean
+        get() = monitored && totalEpisodeCount > episodeFileCount
+}
+
+data class LibraryMovie(
+    val id: Int,
+    val title: String,
+    val year: Int?,
+    val status: String,
+    val studio: String?,
+    val overview: String?,
+    val monitored: Boolean,
+    val hasFile: Boolean,
+    val qualityProfileId: Int,
+    val rootFolderPath: String,
+    val sizeOnDisk: Long,
+    val posterUrl: String?
 )
 
 data class QualityProfile(

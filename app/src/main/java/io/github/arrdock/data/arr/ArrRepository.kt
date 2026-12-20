@@ -2,9 +2,12 @@ package io.github.arrdock.data.arr
 
 import io.github.arrdock.core.model.ArrQueueWarning
 import io.github.arrdock.core.model.DiskInfo
+import io.github.arrdock.core.model.LibraryMovie
+import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.RootFolder
+import io.github.arrdock.core.model.SeasonSummary
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
@@ -16,6 +19,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
@@ -59,6 +67,44 @@ class ArrRepository(private val type: ServiceType) {
                 .url(url)
                 .addHeader("X-Api-Key", config.apiKey)
                 .post(bodyJson.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { resp ->
+                val elapsed = System.currentTimeMillis() - start
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
+                else ApiResult.Error("${type.label} HTTP ${resp.code}: ${body.take(160)}", resp.code)
+            }
+        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+    }
+
+    private fun put(config: ServiceConfig, path: String, bodyJson: String): ApiResult<String> {
+        val start = System.currentTimeMillis()
+        return runCatching {
+            val url = "${config.normalizedBaseUrl()}$path"
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("X-Api-Key", config.apiKey)
+                .put(bodyJson.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { resp ->
+                val elapsed = System.currentTimeMillis() - start
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
+                else ApiResult.Error("${type.label} HTTP ${resp.code}: ${body.take(160)}", resp.code)
+            }
+        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+    }
+
+    private fun delete(config: ServiceConfig, path: String): ApiResult<String> {
+        val start = System.currentTimeMillis()
+        return runCatching {
+            val url = "${config.normalizedBaseUrl()}$path"
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("X-Api-Key", config.apiKey)
+                .delete()
                 .build()
             client.newCall(request).execute().use { resp ->
                 val elapsed = System.currentTimeMillis() - start
@@ -177,7 +223,8 @@ class ArrRepository(private val type: ServiceType) {
                             year = if (it.year > 0) it.year else null,
                             overview = it.overview,
                             status = it.status,
-                            alreadyAdded = it.id > 0
+                            alreadyAdded = it.id > 0,
+                            posterUrl = extractPosterUrl(it.images, config, preferLocal = false)
                         )
                     }
                     ApiResult.Success(items, res.latencyMs)
@@ -225,6 +272,241 @@ class ArrRepository(private val type: ServiceType) {
             is ApiResult.Error -> res
         }
     }
+
+    suspend fun getSeries(config: ServiceConfig): ApiResult<List<LibrarySeries>> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("Sonarr is not configured")
+        when (val res = get(config, "/api/v3/series")) {
+            is ApiResult.Success -> runCatching {
+                val items = json.decodeFromString<List<SonarrSeriesDto>>(res.data).map { s ->
+                    val stats = s.statistics
+                    LibrarySeries(
+                        id = s.id,
+                        title = s.title,
+                        year = if (s.year > 0) s.year else null,
+                        status = s.status.orEmpty(),
+                        network = s.network,
+                        overview = s.overview,
+                        monitored = s.monitored,
+                        qualityProfileId = s.qualityProfileId,
+                        rootFolderPath = s.rootFolderPath,
+                        episodeFileCount = stats?.episodeFileCount ?: 0,
+                        totalEpisodeCount = stats?.episodeCount ?: stats?.totalEpisodeCount ?: 0,
+                        sizeOnDisk = stats?.sizeOnDisk ?: 0L,
+                        posterUrl = extractPosterUrl(s.images, config, preferLocal = true),
+                        seasons = s.seasons.filter { it.seasonNumber > 0 }.map { sea ->
+                            SeasonSummary(
+                                seasonNumber = sea.seasonNumber,
+                                monitored = sea.monitored,
+                                episodeFileCount = sea.statistics?.episodeFileCount ?: 0,
+                                totalEpisodeCount = sea.statistics?.episodeCount ?: sea.statistics?.totalEpisodeCount ?: 0,
+                                sizeOnDisk = sea.statistics?.sizeOnDisk ?: 0L
+                            )
+                        }
+                    )
+                }.sortedBy { it.title.lowercase() }
+                ApiResult.Success(items, res.latencyMs)
+            }.getOrElse { ApiResult.Error("Failed to parse Sonarr library") }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun getMovies(config: ServiceConfig): ApiResult<List<LibraryMovie>> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("Radarr is not configured")
+        when (val res = get(config, "/api/v3/movie")) {
+            is ApiResult.Success -> runCatching {
+                val items = json.decodeFromString<List<RadarrMovieDto>>(res.data).map { m ->
+                    LibraryMovie(
+                        id = m.id,
+                        title = m.title,
+                        year = if (m.year > 0) m.year else null,
+                        status = m.status.orEmpty(),
+                        studio = m.studio,
+                        overview = m.overview,
+                        monitored = m.monitored,
+                        hasFile = m.hasFile,
+                        qualityProfileId = m.qualityProfileId,
+                        rootFolderPath = m.rootFolderPath,
+                        sizeOnDisk = m.sizeOnDisk,
+                        posterUrl = extractPosterUrl(m.images, config, preferLocal = true)
+                    )
+                }.sortedBy { it.title.lowercase() }
+                ApiResult.Success(items, res.latencyMs)
+            }.getOrElse { ApiResult.Error("Failed to parse Radarr library") }
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun toggleSeriesMonitored(config: ServiceConfig, id: Int, monitored: Boolean): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val existing = get(config, "/api/v3/series/$id")
+            if (existing !is ApiResult.Success) return@withContext existing as ApiResult.Error
+            val updated = runCatching {
+                val obj = json.parseToJsonElement(existing.data).jsonObject.toMutableMap()
+                obj["monitored"] = kotlinx.serialization.json.JsonPrimitive(monitored)
+                JsonObject(obj).toString()
+            }.getOrElse { return@withContext ApiResult.Error("Failed to update series payload") }
+            when (val res = put(config, "/api/v3/series/$id", updated)) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun toggleMovieMonitored(config: ServiceConfig, id: Int, monitored: Boolean): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val existing = get(config, "/api/v3/movie/$id")
+            if (existing !is ApiResult.Success) return@withContext existing as ApiResult.Error
+            val updated = runCatching {
+                val obj = json.parseToJsonElement(existing.data).jsonObject.toMutableMap()
+                obj["monitored"] = kotlinx.serialization.json.JsonPrimitive(monitored)
+                JsonObject(obj).toString()
+            }.getOrElse { return@withContext ApiResult.Error("Failed to update movie payload") }
+            when (val res = put(config, "/api/v3/movie/$id", updated)) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun triggerSeriesSearchMissing(config: ServiceConfig, seriesId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "MissingEpisodeSearch")
+            put("seriesId", seriesId)
+        })
+
+    suspend fun triggerSeasonSearch(config: ServiceConfig, seriesId: Int, seasonNumber: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "SeasonSearch")
+            put("seriesId", seriesId)
+            put("seasonNumber", seasonNumber)
+        })
+
+    suspend fun triggerSeriesRefresh(config: ServiceConfig, seriesId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "RefreshSeries")
+            put("seriesId", seriesId)
+        })
+
+    suspend fun triggerMovieSearch(config: ServiceConfig, movieId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "MoviesSearch")
+            put("movieIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(movieId))))
+        })
+
+    suspend fun triggerMovieRefresh(config: ServiceConfig, movieId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "RefreshMovie")
+            put("movieIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(movieId))))
+        })
+
+    suspend fun deleteSeries(
+        config: ServiceConfig,
+        seriesId: Int,
+        deleteFiles: Boolean,
+        addImportListExclusion: Boolean
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        val path = "/api/v3/series/$seriesId?deleteFiles=$deleteFiles&addImportListExclusion=$addImportListExclusion"
+        when (val res = delete(config, path)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun deleteMovie(
+        config: ServiceConfig,
+        movieId: Int,
+        deleteFiles: Boolean,
+        addImportExclusion: Boolean
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        val path = "/api/v3/movie/$movieId?deleteFiles=$deleteFiles&addImportExclusion=$addImportExclusion"
+        when (val res = delete(config, path)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
+    private suspend fun postCommand(config: ServiceConfig, payload: JsonObject): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = post(config, "/api/v3/command", payload.toString())) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    /**
+     * For library items, prefer the server's local /api/v3/MediaCover URL (privacy-first, no external CDN ping).
+     * For unadded search results, fall back to `remoteUrl` so posters still display before adding.
+     */
+    private fun extractPosterUrl(images: JsonArray?, config: ServiceConfig, preferLocal: Boolean): String? {
+        if (images == null) return null
+        val posterObj = images.firstOrNull { el ->
+            el.jsonObject["coverType"]?.jsonPrimitive?.contentOrNull.equals("poster", ignoreCase = true)
+        }?.jsonObject ?: return null
+
+        val localPath = posterObj["url"]?.jsonPrimitive?.contentOrNull
+        val remoteUrl = posterObj["remoteUrl"]?.jsonPrimitive?.contentOrNull
+
+        return if (preferLocal) {
+            when {
+                !localPath.isNullOrBlank() && localPath.startsWith("http", ignoreCase = true) -> localPath
+                !localPath.isNullOrBlank() -> "${config.normalizedBaseUrl()}${if (localPath.startsWith("/")) "" else "/"}$localPath"
+                !remoteUrl.isNullOrBlank() -> remoteUrl
+                else -> null
+            }
+        } else {
+            when {
+                !remoteUrl.isNullOrBlank() -> remoteUrl
+                !localPath.isNullOrBlank() && localPath.startsWith("http", ignoreCase = true) -> localPath
+                !localPath.isNullOrBlank() -> "${config.normalizedBaseUrl()}${if (localPath.startsWith("/")) "" else "/"}$localPath"
+                else -> null
+            }
+        }
+    }
+
+    @Serializable
+    private data class SonarrSeriesDto(
+        val id: Int = 0,
+        val title: String = "",
+        val year: Int = 0,
+        val status: String? = null,
+        val network: String? = null,
+        val overview: String? = null,
+        val monitored: Boolean = false,
+        val qualityProfileId: Int = 0,
+        val rootFolderPath: String = "",
+        val statistics: SonarrStatsDto? = null,
+        val seasons: List<SonarrSeasonDto> = emptyList(),
+        val images: JsonArray? = null
+    )
+
+    @Serializable
+    private data class SonarrSeasonDto(
+        val seasonNumber: Int = 0,
+        val monitored: Boolean = false,
+        val statistics: SonarrStatsDto? = null
+    )
+
+    @Serializable
+    private data class SonarrStatsDto(
+        val episodeFileCount: Int = 0,
+        val episodeCount: Int = 0,
+        val totalEpisodeCount: Int = 0,
+        val sizeOnDisk: Long = 0L
+    )
+
+    @Serializable
+    private data class RadarrMovieDto(
+        val id: Int = 0,
+        val title: String = "",
+        val year: Int = 0,
+        val status: String? = null,
+        val studio: String? = null,
+        val overview: String? = null,
+        val monitored: Boolean = false,
+        val hasFile: Boolean = false,
+        val qualityProfileId: Int = 0,
+        val rootFolderPath: String = "",
+        val sizeOnDisk: Long = 0L,
+        val images: JsonArray? = null
+    )
 
     @Serializable
     private data class ArrStatusDto(val version: String? = null)

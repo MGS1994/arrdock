@@ -1,6 +1,7 @@
 package io.github.arrdock
 
 import android.content.Context
+import io.github.arrdock.core.media.PosterLoader
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.security.CredentialStore
 import io.github.arrdock.core.security.EncryptedCredentialStore
@@ -16,6 +17,7 @@ import io.github.arrdock.data.qbittorrent.QBittorrentRepository
  */
 class AppContainer(context: Context) {
     val credentialStore: CredentialStore = EncryptedCredentialStore(context.applicationContext)
+    val posterLoader = PosterLoader(context.applicationContext)
 
     val sonarrRepository = ArrRepository(ServiceType.SONARR)
     val radarrRepository = ArrRepository(ServiceType.RADARR)
