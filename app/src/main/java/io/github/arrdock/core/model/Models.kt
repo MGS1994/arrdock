@@ -26,7 +26,17 @@ data class ServiceConfig(
             else -> apiKey.isNotBlank()
         }
 
-    fun normalizedBaseUrl(): String = baseUrl.trim().trimEnd('/')
+    fun normalizedBaseUrl(): String {
+        val trimmed = baseUrl.trim().trimEnd('/')
+        if (trimmed.isBlank()) return ""
+        return if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "http://$trimmed"
+        }
+    }
 }
 
 data class ServiceHealth(

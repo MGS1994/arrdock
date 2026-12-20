@@ -16,14 +16,14 @@ class JellyfinRepository {
     private val json = NetworkFactory.json
 
     private fun get(config: ServiceConfig, path: String): ApiResult<String> {
-        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-        val request = Request.Builder()
-            .url("${config.normalizedBaseUrl()}$path")
-            .addHeader("X-Emby-Token", config.apiKey)
-            .get()
-            .build()
         val start = System.currentTimeMillis()
         return runCatching {
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val request = Request.Builder()
+                .url("${config.normalizedBaseUrl()}$path")
+                .addHeader("X-Emby-Token", config.apiKey)
+                .get()
+                .build()
             client.newCall(request).execute().use { resp ->
                 val elapsed = System.currentTimeMillis() - start
                 val body = resp.body?.string().orEmpty()

@@ -18,18 +18,18 @@ class QBittorrentRepository {
     private val json = NetworkFactory.json
 
     private fun login(config: ServiceConfig): ApiResult<Unit> {
-        val url = "${config.normalizedBaseUrl()}/api/v2/auth/login"
-        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-        val body = FormBody.Builder()
-            .add("username", config.username)
-            .add("password", config.password)
-            .build()
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("Referer", config.normalizedBaseUrl())
-            .post(body)
-            .build()
         return runCatching {
+            val url = "${config.normalizedBaseUrl()}/api/v2/auth/login"
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val body = FormBody.Builder()
+                .add("username", config.username)
+                .add("password", config.password)
+                .build()
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("Referer", config.normalizedBaseUrl())
+                .post(body)
+                .build()
             client.newCall(request).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (resp.isSuccessful && !text.contains("Fails", ignoreCase = true)) {
@@ -54,13 +54,13 @@ class QBittorrentRepository {
     }
 
     private fun rawGet(config: ServiceConfig, path: String): ApiResult<String> {
-        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-        val request = Request.Builder()
-            .url("${config.normalizedBaseUrl()}$path")
-            .get()
-            .build()
         val start = System.currentTimeMillis()
         return runCatching {
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val request = Request.Builder()
+                .url("${config.normalizedBaseUrl()}$path")
+                .get()
+                .build()
             client.newCall(request).execute().use { resp ->
                 val elapsed = System.currentTimeMillis() - start
                 val body = resp.body?.string().orEmpty()
@@ -71,16 +71,16 @@ class QBittorrentRepository {
     }
 
     private fun postForm(config: ServiceConfig, path: String, fields: Map<String, String>): ApiResult<String> {
-        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-        val form = FormBody.Builder().apply {
-            fields.forEach { (k, v) -> add(k, v) }
-        }.build()
-        val request = Request.Builder()
-            .url("${config.normalizedBaseUrl()}$path")
-            .addHeader("Referer", config.normalizedBaseUrl())
-            .post(form)
-            .build()
         fun executeOnce(): ApiResult<String> = runCatching {
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val form = FormBody.Builder().apply {
+                fields.forEach { (k, v) -> add(k, v) }
+            }.build()
+            val request = Request.Builder()
+                .url("${config.normalizedBaseUrl()}$path")
+                .addHeader("Referer", config.normalizedBaseUrl())
+                .post(form)
+                .build()
             client.newCall(request).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (resp.isSuccessful) ApiResult.Success(body)

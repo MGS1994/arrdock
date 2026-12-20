@@ -32,15 +32,15 @@ class ArrRepository(private val type: ServiceType) {
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     private fun get(config: ServiceConfig, path: String): ApiResult<String> {
-        val url = "${config.normalizedBaseUrl()}$path"
-        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("X-Api-Key", config.apiKey)
-            .get()
-            .build()
         val start = System.currentTimeMillis()
         return runCatching {
+            val url = "${config.normalizedBaseUrl()}$path"
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("X-Api-Key", config.apiKey)
+                .get()
+                .build()
             client.newCall(request).execute().use { resp ->
                 val elapsed = System.currentTimeMillis() - start
                 val body = resp.body?.string().orEmpty()
@@ -51,15 +51,15 @@ class ArrRepository(private val type: ServiceType) {
     }
 
     private fun post(config: ServiceConfig, path: String, bodyJson: String): ApiResult<String> {
-        val url = "${config.normalizedBaseUrl()}$path"
-        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("X-Api-Key", config.apiKey)
-            .post(bodyJson.toRequestBody(jsonMediaType))
-            .build()
         val start = System.currentTimeMillis()
         return runCatching {
+            val url = "${config.normalizedBaseUrl()}$path"
+            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+            val request = Request.Builder()
+                .url(url)
+                .addHeader("X-Api-Key", config.apiKey)
+                .post(bodyJson.toRequestBody(jsonMediaType))
+                .build()
             client.newCall(request).execute().use { resp ->
                 val elapsed = System.currentTimeMillis() - start
                 val body = resp.body?.string().orEmpty()
