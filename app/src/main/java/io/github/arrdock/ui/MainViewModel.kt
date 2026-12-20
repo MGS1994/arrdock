@@ -17,6 +17,7 @@ import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentItem
 import io.github.arrdock.core.network.ApiResult
+import io.github.arrdock.core.network.NetworkFactory
 import io.github.arrdock.core.update.UpdateInfo
 import io.github.arrdock.data.aggregate.CockpitSnapshot
 import kotlinx.coroutines.delay
@@ -31,6 +32,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val configs: StateFlow<Map<ServiceType, ServiceConfig>> = container.credentialStore.configs
     val pollingSeconds: StateFlow<Int> = container.credentialStore.pollingIntervalSeconds
+    val autoCheckUpdates: StateFlow<Boolean> = container.credentialStore.autoCheckUpdates
     val posterLoader: PosterLoader = container.posterLoader
 
     // Library state (cached in memory for instant browsing)
@@ -123,13 +125,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
     val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
 
+    private val _showUpdatePopup = MutableStateFlow(false)
+    val showUpdatePopup: StateFlow<Boolean> = _showUpdatePopup.asStateFlow()
+
     private val _updateStatus = MutableStateFlow<String?>(null)
     val updateStatus: StateFlow<String?> = _updateStatus.asStateFlow()
 
     private val _updateProgress = MutableStateFlow<Float?>(null)
     val updateProgress: StateFlow<Float?> = _updateProgress.asStateFlow()
 
+    private val _refreshConfirm = MutableStateFlow<String?>(null)
+    val refreshConfirm: StateFlow<String?> = _refreshConfirm.asStateFlow()
+
+    private val _isQueueRefreshing = MutableStateFlow(false)
+    val isQueueRefreshing: StateFlow<Boolean> = _isQueueRefreshing.asStateFlow()
+
     init {
+        viewModelScope.launch {
+            if (autoCheckUpdates.value) {
+                checkForUpdateSilentlyOnLaunch()
+            }
+        }
         viewModelScope.launch {
             refresh(manual = false)
             while (isActive) {
@@ -149,18 +165,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshManual() = refresh(manual = true)
 
     fun refresh(manual: Boolean = false) {
-        if (isSyncInFlight) return
+        if (!manual && isSyncInFlight) return
         viewModelScope.launch {
-            isSyncInFlight = true
             if (manual) _isManualRefreshing.value = true
-            runCatching {
+            isSyncInFlight = true
+            try {
                 val next = container.cockpitAggregator.refresh()
                 _snapshot.value = next
                 _downHistory.value = (_downHistory.value + next.transfer.dlSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
                 _upHistory.value = (_upHistory.value + next.transfer.ulSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
+                if (manual) {
+                    _refreshConfirm.value = "Updated"
+                    launch {
+                        delay(1800L)
+                        _refreshConfirm.value = null
+                    }
+                }
+            } catch (_: Throwable) {
+                if (manual) _refreshConfirm.value = "Sync failed"
+            } finally {
+                if (manual) _isManualRefreshing.value = false
+                isSyncInFlight = false
             }
-            if (manual) _isManualRefreshing.value = false
-            isSyncInFlight = false
+        }
+    }
+
+    fun refreshQueueOnly() {
+        viewModelScope.launch {
+            _isQueueRefreshing.value = true
+            try {
+                val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+                val torrents = container.qbitRepository.getTorrents(cfg)
+                val transfer = container.qbitRepository.getTransferSummary(cfg, torrents)
+                _snapshot.value = _snapshot.value.copy(
+                    torrents = torrents,
+                    transfer = transfer
+                )
+            } catch (_: Throwable) {
+                // Keep existing list on transient error
+            } finally {
+                _isQueueRefreshing.value = false
+            }
         }
     }
 
@@ -267,10 +312,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun deleteTorrent(item: TorrentItem, deleteFiles: Boolean) {
+        // Optimistic UI removal so deleting feels instant (0ms).
+        val previous = _snapshot.value.torrents
+        _snapshot.value = _snapshot.value.copy(
+            torrents = previous.filterNot { it.hash == item.hash }
+        )
         viewModelScope.launch {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
-            container.qbitRepository.deleteTorrent(cfg, item.hash, deleteFiles)
-            refresh(manual = false)
+            val res = container.qbitRepository.deleteTorrent(cfg, item.hash, deleteFiles)
+            if (res is ApiResult.Error) {
+                // Restore item if server rejected deletion
+                _snapshot.value = _snapshot.value.copy(torrents = previous)
+            } else {
+                delay(600L)
+                refreshQueueOnly()
+            }
         }
     }
 
@@ -529,8 +585,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveConfig(config: ServiceConfig) {
+        NetworkFactory.clearWorkingUrl(config.type.name)
         container.credentialStore.saveConfig(config)
         refresh(manual = false)
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        container.credentialStore.setAutoCheckUpdates(enabled)
+    }
+
+    fun dismissUpdatePopup() {
+        _showUpdatePopup.value = false
+    }
+
+    private suspend fun checkForUpdateSilentlyOnLaunch() {
+        when (val res = container.appUpdater.checkForUpdate()) {
+            is ApiResult.Success -> {
+                _updateInfo.value = res.data
+                if (res.data.isNewer) {
+                    _showUpdatePopup.value = true
+                }
+            }
+            is ApiResult.Error -> Unit // Never disturb the user on launch if offline
+        }
     }
 
     fun exportConfigJson(): String {

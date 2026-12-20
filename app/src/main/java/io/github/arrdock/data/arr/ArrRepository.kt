@@ -47,13 +47,19 @@ class ArrRepository(private val type: ServiceType) {
         path: String,
         buildRequest: (String) -> Request
     ): ApiResult<String> {
-        val urls = config.candidateUrls()
-        if (urls.isEmpty()) return ApiResult.Error("${type.label} URL is empty")
+        val candidates = config.candidateUrls()
+        if (candidates.isEmpty()) return ApiResult.Error("${type.label} URL is empty")
+        val urls = NetworkFactory.orderedUrls(type.name, candidates)
+        val connectTimeout = if (urls.size > 1) 2L else 10L
         var lastError: ApiResult.Error = ApiResult.Error("Network error")
         for (base in urls) {
             val start = System.currentTimeMillis()
             val result = runCatching {
-                val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+                val client = NetworkFactory.createClient(
+                    allowSelfSignedTls = config.allowSelfSignedTls,
+                    timeoutSeconds = 10L,
+                    connectTimeoutSeconds = connectTimeout
+                )
                 client.newCall(buildRequest("$base$path")).execute().use { resp ->
                     val elapsed = System.currentTimeMillis() - start
                     val body = resp.body?.string().orEmpty()
@@ -61,10 +67,16 @@ class ArrRepository(private val type: ServiceType) {
                     else ApiResult.Error("${type.label} HTTP ${resp.code}: ${body.take(160)}", resp.code)
                 }
             }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
-            if (result is ApiResult.Success) return result
+            if (result is ApiResult.Success) {
+                NetworkFactory.markWorkingUrl(type.name, base)
+                return result
+            }
             lastError = result as ApiResult.Error
             // Don't retry auth errors (401/403) against fallback URL
-            if (lastError.code == 401 || lastError.code == 403) return lastError
+            if (lastError.code == 401 || lastError.code == 403) {
+                NetworkFactory.markWorkingUrl(type.name, base)
+                return lastError
+            }
         }
         return lastError
     }
@@ -286,12 +298,13 @@ class ArrRepository(private val type: ServiceType) {
                         posterUrl = extractPosterUrl(s.images, config, preferLocal = true),
                         fallbackPosterUrl = extractPosterUrl(s.images, config, preferLocal = false),
                         seasons = s.seasons.filter { it.seasonNumber > 0 }.map { sea ->
+                            val seaStats = sea.statistics
                             SeasonSummary(
                                 seasonNumber = sea.seasonNumber,
                                 monitored = sea.monitored,
-                                episodeFileCount = sea.statistics?.episodeFileCount ?: 0,
-                                totalEpisodeCount = sea.statistics?.episodeCount ?: sea.statistics?.totalEpisodeCount ?: 0,
-                                sizeOnDisk = sea.statistics?.sizeOnDisk ?: 0L
+                                episodeFileCount = seaStats?.episodeFileCount ?: 0,
+                                totalEpisodeCount = seaStats?.episodeCount ?: seaStats?.totalEpisodeCount ?: 0,
+                                sizeOnDisk = seaStats?.sizeOnDisk ?: 0L
                             )
                         }
                     )

@@ -51,17 +51,61 @@ object NetworkFactory {
 
     private val sharedCookieJar = InMemoryCookieJar()
 
-    fun createClient(allowSelfSignedTls: Boolean = false, timeoutSeconds: Long = 10): OkHttpClient {
-        val builder = OkHttpClient.Builder()
-            .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
-            .cookieJar(sharedCookieJar)
+    // Remembers the last working base URL per logical service so Tailscale/remote switches stay instant.
+    private val lastWorkingUrl = ConcurrentHashMap<String, String>()
 
-        if (allowSelfSignedTls) {
-            applyTrustAll(builder)
+    fun orderedUrls(cacheKey: String, candidates: List<String>): List<String> {
+        val preferred = lastWorkingUrl[cacheKey]
+        return if (preferred != null && preferred in candidates) {
+            listOf(preferred) + candidates.filterNot { it == preferred }
+        } else {
+            candidates
         }
-        return builder.build()
+    }
+
+    fun markWorkingUrl(cacheKey: String, url: String) {
+        lastWorkingUrl[cacheKey] = url
+    }
+
+    fun clearWorkingUrl(cacheKey: String) {
+        lastWorkingUrl.remove(cacheKey)
+    }
+
+    private val baseStandardClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(sharedCookieJar)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val baseTrustAllClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(sharedCookieJar)
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .also { applyTrustAll(it) }
+            .build()
+    }
+
+    fun createClient(
+        allowSelfSignedTls: Boolean = false,
+        timeoutSeconds: Long = 10,
+        connectTimeoutSeconds: Long = timeoutSeconds
+    ): OkHttpClient {
+        val base = if (allowSelfSignedTls) baseTrustAllClient else baseStandardClient
+        return if (timeoutSeconds == 10L && connectTimeoutSeconds == 10L) {
+            base
+        } else {
+            // Shares the exact same connection pool & dispatcher thread pool (zero extra overhead).
+            base.newBuilder()
+                .connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
+                .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                .build()
+        }
     }
 
     @SuppressLint("TrustAllX509TrustManager", "CustomX509TrustManager")

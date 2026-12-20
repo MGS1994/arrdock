@@ -23,10 +23,12 @@ private data class BackupPayload(
 interface CredentialStore {
     val configs: StateFlow<Map<ServiceType, ServiceConfig>>
     val pollingIntervalSeconds: StateFlow<Int>
+    val autoCheckUpdates: StateFlow<Boolean>
 
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
     fun setPollingIntervalSeconds(seconds: Int)
+    fun setAutoCheckUpdates(enabled: Boolean)
     fun exportJson(): String
     fun importJson(raw: String): Result<Int>
     fun getLastProfileId(type: ServiceType): Int?
@@ -51,19 +53,28 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     private val _pollingIntervalSeconds = MutableStateFlow(prefs.getInt(KEY_POLL_SECONDS, 5))
     override val pollingIntervalSeconds: StateFlow<Int> = _pollingIntervalSeconds.asStateFlow()
 
+    private val _autoCheckUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true))
+    override val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
+
     override fun getConfig(type: ServiceType): ServiceConfig =
         _configs.value[type] ?: ServiceConfig(type = type)
 
     override fun saveConfig(config: ServiceConfig) {
         val encoded = json.encodeToString(config)
-        prefs.edit().putString(keyFor(config.type), encoded).apply()
+        // commit() guarantees synchronous disk flush so quick app close never drops credentials.
+        prefs.edit().putString(keyFor(config.type), encoded).commit()
         _configs.value = _configs.value.toMutableMap().apply { put(config.type, config) }
     }
 
     override fun setPollingIntervalSeconds(seconds: Int) {
         val clamped = seconds.coerceIn(0, 60) // 0 = manual only
-        prefs.edit().putInt(KEY_POLL_SECONDS, clamped).apply()
+        prefs.edit().putInt(KEY_POLL_SECONDS, clamped).commit()
         _pollingIntervalSeconds.value = clamped
+    }
+
+    override fun setAutoCheckUpdates(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, enabled).commit()
+        _autoCheckUpdates.value = enabled
     }
 
     override fun exportJson(): String {
@@ -119,6 +130,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     companion object {
         private const val PREFS_FILE = "arrdock_secure_vault"
         private const val KEY_POLL_SECONDS = "poll_interval_seconds"
+        private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
 
         private fun createEncryptedPrefs(context: Context): SharedPreferences {
             val masterKey = MasterKey.Builder(context)

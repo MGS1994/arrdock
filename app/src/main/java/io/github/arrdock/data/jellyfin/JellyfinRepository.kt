@@ -18,18 +18,24 @@ class JellyfinRepository {
     private val json = NetworkFactory.json
 
     private fun get(config: ServiceConfig, path: String): ApiResult<String> {
-        val urls = config.candidateUrls()
-        if (urls.isEmpty()) return ApiResult.Error("Jellyfin URL is empty")
+        val candidates = config.candidateUrls()
+        if (candidates.isEmpty()) return ApiResult.Error("Jellyfin URL is empty")
+        val urls = NetworkFactory.orderedUrls(ServiceType.JELLYFIN.name, candidates)
+        val connectTimeout = if (urls.size > 1) 2L else 10L
         var lastError: ApiResult.Error = ApiResult.Error("Network error")
         for (base in urls) {
             val start = System.currentTimeMillis()
             val result = runCatching {
-                val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+                val client = NetworkFactory.createClient(
+                    allowSelfSignedTls = config.allowSelfSignedTls,
+                    timeoutSeconds = 10L,
+                    connectTimeoutSeconds = connectTimeout
+                )
                 val request = Request.Builder()
                     .url("$base$path")
                     .addHeader(
                         "Authorization",
-                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.4.0\", Token=\"${config.apiKey}\""
+                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.4.1\", Token=\"${config.apiKey}\""
                     )
                     .addHeader("X-Emby-Token", config.apiKey)
                     .get()
@@ -41,9 +47,15 @@ class JellyfinRepository {
                     else ApiResult.Error("Jellyfin HTTP ${resp.code}", resp.code)
                 }
             }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
-            if (result is ApiResult.Success) return result
+            if (result is ApiResult.Success) {
+                NetworkFactory.markWorkingUrl(ServiceType.JELLYFIN.name, base)
+                return result
+            }
             lastError = result as ApiResult.Error
-            if (lastError.code == 401 || lastError.code == 403) return lastError
+            if (lastError.code == 401 || lastError.code == 403) {
+                NetworkFactory.markWorkingUrl(ServiceType.JELLYFIN.name, base)
+                return lastError
+            }
         }
         return lastError
     }

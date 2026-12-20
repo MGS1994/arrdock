@@ -18,27 +18,47 @@ class QBittorrentRepository {
     private val json = NetworkFactory.json
 
     private fun login(config: ServiceConfig): ApiResult<Unit> {
-        return runCatching {
-            val url = "${config.normalizedBaseUrl()}/api/v2/auth/login"
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val body = FormBody.Builder()
-                .add("username", config.username)
-                .add("password", config.password)
-                .build()
-            val request = Request.Builder()
-                .url(url)
-                .addHeader("Referer", config.normalizedBaseUrl())
-                .post(body)
-                .build()
-            client.newCall(request).execute().use { resp ->
-                val text = resp.body?.string().orEmpty()
-                if (resp.isSuccessful && !text.contains("Fails", ignoreCase = true)) {
-                    ApiResult.Success(Unit)
-                } else {
-                    ApiResult.Error("qBittorrent auth failed (${resp.code})", resp.code)
+        val candidates = config.candidateUrls()
+        if (candidates.isEmpty()) return ApiResult.Error("qBittorrent URL is empty")
+        val urls = NetworkFactory.orderedUrls(ServiceType.QBITTORRENT.name, candidates)
+        val connectTimeout = if (urls.size > 1) 2L else 10L
+        var lastError: ApiResult.Error = ApiResult.Error("Login error")
+        for (base in urls) {
+            val result = runCatching {
+                val client = NetworkFactory.createClient(
+                    allowSelfSignedTls = config.allowSelfSignedTls,
+                    timeoutSeconds = 10L,
+                    connectTimeoutSeconds = connectTimeout
+                )
+                val body = FormBody.Builder()
+                    .add("username", config.username)
+                    .add("password", config.password)
+                    .build()
+                val request = Request.Builder()
+                    .url("$base/api/v2/auth/login")
+                    .addHeader("Referer", base)
+                    .post(body)
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful && !text.contains("Fails", ignoreCase = true)) {
+                        ApiResult.Success(Unit)
+                    } else {
+                        ApiResult.Error("qBittorrent auth failed (${resp.code})", resp.code)
+                    }
                 }
+            }.getOrElse { ApiResult.Error(it.message ?: "Login error") }
+            if (result is ApiResult.Success) {
+                NetworkFactory.markWorkingUrl(ServiceType.QBITTORRENT.name, base)
+                return result
             }
-        }.getOrElse { ApiResult.Error(it.message ?: "Login error") }
+            lastError = result as ApiResult.Error
+            if (lastError.code == 401 || lastError.code == 403) {
+                NetworkFactory.markWorkingUrl(ServiceType.QBITTORRENT.name, base)
+                return lastError
+            }
+        }
+        return lastError
     }
 
     private fun getWithAuth(config: ServiceConfig, path: String): ApiResult<String> {
@@ -54,13 +74,19 @@ class QBittorrentRepository {
     }
 
     private fun rawGet(config: ServiceConfig, path: String): ApiResult<String> {
-        val urls = config.candidateUrls()
-        if (urls.isEmpty()) return ApiResult.Error("qBittorrent URL is empty")
+        val candidates = config.candidateUrls()
+        if (candidates.isEmpty()) return ApiResult.Error("qBittorrent URL is empty")
+        val urls = NetworkFactory.orderedUrls(ServiceType.QBITTORRENT.name, candidates)
+        val connectTimeout = if (urls.size > 1) 2L else 10L
         var lastError: ApiResult.Error = ApiResult.Error("Network error")
         for (base in urls) {
             val start = System.currentTimeMillis()
             val result = runCatching {
-                val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+                val client = NetworkFactory.createClient(
+                    allowSelfSignedTls = config.allowSelfSignedTls,
+                    timeoutSeconds = 10L,
+                    connectTimeoutSeconds = connectTimeout
+                )
                 val request = Request.Builder()
                     .url("$base$path")
                     .get()
@@ -72,30 +98,59 @@ class QBittorrentRepository {
                     else ApiResult.Error("qBittorrent HTTP ${resp.code}", resp.code)
                 }
             }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
-            if (result is ApiResult.Success) return result
+            if (result is ApiResult.Success) {
+                NetworkFactory.markWorkingUrl(ServiceType.QBITTORRENT.name, base)
+                return result
+            }
             lastError = result as ApiResult.Error
-            if (lastError.code == 403) return lastError
+            if (lastError.code == 403) {
+                NetworkFactory.markWorkingUrl(ServiceType.QBITTORRENT.name, base)
+                return lastError
+            }
         }
         return lastError
     }
 
     private fun postForm(config: ServiceConfig, path: String, fields: Map<String, String>): ApiResult<String> {
-        fun executeOnce(): ApiResult<String> = runCatching {
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val form = FormBody.Builder().apply {
-                fields.forEach { (k, v) -> add(k, v) }
-            }.build()
-            val request = Request.Builder()
-                .url("${config.normalizedBaseUrl()}$path")
-                .addHeader("Referer", config.normalizedBaseUrl())
-                .post(form)
-                .build()
-            client.newCall(request).execute().use { resp ->
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) ApiResult.Success(body)
-                else ApiResult.Error("qBittorrent HTTP ${resp.code}", resp.code)
+        fun executeOnce(): ApiResult<String> {
+            val candidates = config.candidateUrls()
+            if (candidates.isEmpty()) return ApiResult.Error("qBittorrent URL is empty")
+            val urls = NetworkFactory.orderedUrls(ServiceType.QBITTORRENT.name, candidates)
+            val connectTimeout = if (urls.size > 1) 2L else 10L
+            var lastError: ApiResult.Error = ApiResult.Error("Network error")
+            for (base in urls) {
+                val result = runCatching {
+                    val client = NetworkFactory.createClient(
+                        allowSelfSignedTls = config.allowSelfSignedTls,
+                        timeoutSeconds = 10L,
+                        connectTimeoutSeconds = connectTimeout
+                    )
+                    val form = FormBody.Builder().apply {
+                        fields.forEach { (k, v) -> add(k, v) }
+                    }.build()
+                    val request = Request.Builder()
+                        .url("$base$path")
+                        .addHeader("Referer", base)
+                        .post(form)
+                        .build()
+                    client.newCall(request).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        if (resp.isSuccessful) ApiResult.Success(body)
+                        else ApiResult.Error("qBittorrent HTTP ${resp.code}", resp.code)
+                    }
+                }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+                if (result is ApiResult.Success) {
+                    NetworkFactory.markWorkingUrl(ServiceType.QBITTORRENT.name, base)
+                    return result
+                }
+                lastError = result as ApiResult.Error
+                if (lastError.code == 403) {
+                    NetworkFactory.markWorkingUrl(ServiceType.QBITTORRENT.name, base)
+                    return lastError
+                }
             }
-        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+            return lastError
+        }
 
         val first = executeOnce()
         if (first is ApiResult.Error && first.code == 403 && config.username.isNotBlank()) {

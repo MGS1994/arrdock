@@ -72,6 +72,7 @@ import io.github.arrdock.core.design.StatusDot
 import io.github.arrdock.core.design.TabularText
 import io.github.arrdock.core.media.PosterImage
 import io.github.arrdock.core.media.PosterLoader
+import io.github.arrdock.core.model.EpisodeState
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
@@ -954,10 +955,17 @@ private fun SeriesDetailsSheet(
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     episodes.forEach { ep ->
-                                        val dotColor = when {
-                                            ep.hasFile -> ObsidianTokens.Emerald
-                                            ep.monitored -> ObsidianTokens.Amber
-                                            else -> ObsidianTokens.TextMuted
+                                        val dotColor = when (ep.state) {
+                                            EpisodeState.DOWNLOADED -> ObsidianTokens.Emerald
+                                            EpisodeState.MISSING -> ObsidianTokens.Amber
+                                            EpisodeState.UNAIRED -> ObsidianTokens.Cyan
+                                            EpisodeState.TBA, EpisodeState.UNMONITORED -> ObsidianTokens.TextMuted
+                                        }
+                                        val labelColor = when (ep.state) {
+                                            EpisodeState.DOWNLOADED -> ObsidianTokens.Emerald
+                                            EpisodeState.MISSING -> ObsidianTokens.Amber
+                                            EpisodeState.UNAIRED -> ObsidianTokens.Cyan
+                                            EpisodeState.TBA, EpisodeState.UNMONITORED -> ObsidianTokens.TextMuted
                                         }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -974,12 +982,9 @@ private fun SeriesDetailsSheet(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = buildString {
-                                                        append(if (ep.hasFile) "Downloaded" else "Missing")
-                                                        if (!ep.airDate.isNullOrBlank()) append(" • ${ep.airDate}")
-                                                    },
+                                                    text = ep.statusText,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = if (ep.hasFile) ObsidianTokens.Emerald else ObsidianTokens.TextMuted
+                                                    color = labelColor
                                                 )
                                             }
                                             IconButton(

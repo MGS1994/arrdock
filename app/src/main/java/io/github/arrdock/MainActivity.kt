@@ -4,18 +4,31 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,7 +37,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTheme
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.model.ServiceConfig
@@ -54,8 +75,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
+    val context = LocalContext.current
     var activeTab by remember { mutableStateOf(ArrDockTab.COCKPIT) }
     var focusService by remember { mutableStateOf<ServiceType?>(null) }
 
@@ -63,8 +86,11 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val downHistory by vm.downHistory.collectAsState()
     val upHistory by vm.upHistory.collectAsState()
     val isManualRefreshing by vm.isManualRefreshing.collectAsState()
+    val isQueueRefreshing by vm.isQueueRefreshing.collectAsState()
+    val refreshConfirm by vm.refreshConfirm.collectAsState()
     val configs by vm.configs.collectAsState()
     val pollingSeconds by vm.pollingSeconds.collectAsState()
+    val autoCheckUpdates by vm.autoCheckUpdates.collectAsState()
 
     val seriesList by vm.seriesList.collectAsState()
     val moviesList by vm.moviesList.collectAsState()
@@ -91,6 +117,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val backupStatus by vm.backupStatus.collectAsState()
 
     val updateInfo by vm.updateInfo.collectAsState()
+    val showUpdatePopup by vm.showUpdatePopup.collectAsState()
     val updateStatus by vm.updateStatus.collectAsState()
     val updateProgress by vm.updateProgress.collectAsState()
 
@@ -129,6 +156,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 downHistory = downHistory,
                 upHistory = upHistory,
                 isManualRefreshing = isManualRefreshing,
+                refreshConfirm = refreshConfirm,
                 onRefresh = vm::refreshManual,
                 onTogglePauseAll = vm::togglePauseAll,
                 onToggleAltSpeed = vm::toggleAltSpeed,
@@ -144,8 +172,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
             ArrDockTab.QUEUE -> QueueScreen(
                 torrents = snapshot.torrents,
                 allPaused = snapshot.transfer.allPaused,
-                isManualRefreshing = isManualRefreshing,
-                onRefresh = vm::refreshManual,
+                isManualRefreshing = isQueueRefreshing,
+                onRefresh = vm::refreshQueueOnly,
                 onTogglePauseAll = vm::togglePauseAll,
                 onReannounceStalled = vm::reannounceStalled,
                 onTogglePause = vm::toggleTorrentPause,
@@ -202,6 +230,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 configs = configs,
                 health = snapshot.health,
                 pollingSeconds = pollingSeconds,
+                autoCheckUpdates = autoCheckUpdates,
                 updateInfo = updateInfo,
                 updateStatus = updateStatus,
                 updateProgress = updateProgress,
@@ -212,6 +241,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onTestConfig = vm::testConfig,
                 onClearTestResult = vm::clearTestResult,
                 onSetPollingSeconds = vm::setPollingSeconds,
+                onSetAutoCheckUpdates = vm::setAutoCheckUpdates,
                 onCheckUpdate = vm::checkForUpdate,
                 onInstallUpdate = vm::installUpdate,
                 onExportConfig = vm::exportConfigJson,
@@ -221,6 +251,83 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 focusService = focusService,
                 modifier = mod
             )
+        }
+    }
+
+    // Sleek launch update bottom sheet
+    val availableUpdate = updateInfo
+    if (showUpdatePopup && availableUpdate != null && availableUpdate.isNewer) {
+        ModalBottomSheet(
+            onDismissRequest = vm::dismissUpdatePopup,
+            containerColor = ObsidianTokens.CardSurfaceSolid
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "UPDATE AVAILABLE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianTokens.Emerald
+                )
+                Text(
+                    text = "ArrDock ${availableUpdate.tagName}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ObsidianTokens.TextPrimary
+                )
+                if (availableUpdate.releaseNotes.isNotBlank()) {
+                    Text(
+                        text = availableUpdate.releaseNotes.trim(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianTokens.TextSecondary,
+                        maxLines = 8,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (updateProgress != null) {
+                    Spacer(Modifier.height(4.dp))
+                    BentoProgressBar(progress = updateProgress ?: 0f, color = ObsidianTokens.Emerald)
+                }
+                if (!updateStatus.isNullOrBlank()) {
+                    Text(updateStatus.orEmpty(), style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.Cyan)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = vm::dismissUpdatePopup) {
+                        Text("Later", color = ObsidianTokens.TextSecondary)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (BuildConfig.SELF_UPDATE_ENABLED && availableUpdate.apkDownloadUrl != null) {
+                                vm.installUpdate(availableUpdate)
+                            } else {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(availableUpdate.htmlUrl)))
+                                vm.dismissUpdatePopup()
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.EmeraldDim,
+                            contentColor = ObsidianTokens.Emerald
+                        )
+                    ) {
+                        Text(
+                            text = if (BuildConfig.SELF_UPDATE_ENABLED && availableUpdate.apkDownloadUrl != null) {
+                                "Update Now"
+                            } else {
+                                "Open Release"
+                            },
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -1,0 +1,10 @@
+ArrDock v1.5.0
+- Fixed critical bug where R8 stripped ServiceConfig serializer, wiping saved configs on app restart
+- Synchronous vault persistence (.commit()) so credentials never get lost on quick app close
+- Fixed qBittorrent Dual-URL fallback on login() & POST + smart last-working-URL memory + 2s LAN probe timeout for fast Tailscale switching
+- Instant optimistic torrent delete in qBittorrent queue (0ms UI update)
+- Dedicated fast Queue-only refresh (~50ms on LAN) & stuck refresh spinner fix
+- Major scrolling & poster performance boost via shared singleton OkHttpClient connection pools
+- Accurate episode status badges (Downloaded / Airs <date> / TBA / Missing / Unmonitored) matching Sonarr
+- Redesigned Obsidian Bento 2.0 Cockpit Hero Command Card & Vault Settings screens
+- Sleek in-app Update Bottom Sheet shown automatically when a newer release is available on launch (toggleable in Settings)

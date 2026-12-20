@@ -190,6 +190,8 @@ data class SeasonSummary(
     val sizeOnDisk: Long
 )
 
+enum class EpisodeState { DOWNLOADED, MISSING, UNAIRED, TBA, UNMONITORED }
+
 data class SeriesEpisode(
     val id: Int,
     val seasonNumber: Int,
@@ -199,7 +201,26 @@ data class SeriesEpisode(
     val hasFile: Boolean,
     val monitored: Boolean,
     val overview: String?
-)
+) {
+    val state: EpisodeState
+        get() {
+            if (hasFile) return EpisodeState.DOWNLOADED
+            if (airDate.isNullOrBlank()) return EpisodeState.TBA
+            val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+                .format(java.util.Date())
+            if (airDate > today) return EpisodeState.UNAIRED
+            return if (monitored) EpisodeState.MISSING else EpisodeState.UNMONITORED
+        }
+
+    val statusText: String
+        get() = when (state) {
+            EpisodeState.DOWNLOADED -> "Downloaded"
+            EpisodeState.MISSING -> "Missing • ${airDate.orEmpty()}"
+            EpisodeState.UNAIRED -> "Airs ${airDate.orEmpty()}"
+            EpisodeState.TBA -> "TBA"
+            EpisodeState.UNMONITORED -> "Unmonitored"
+        }
+}
 
 data class LibrarySeries(
     val id: Int,

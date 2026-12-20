@@ -53,6 +53,7 @@ fun SettingsScreen(
     configs: Map<ServiceType, ServiceConfig>,
     health: Map<ServiceType, ServiceHealth> = emptyMap(),
     pollingSeconds: Int,
+    autoCheckUpdates: Boolean = true,
     updateInfo: UpdateInfo?,
     updateStatus: String?,
     updateProgress: Float?,
@@ -63,6 +64,7 @@ fun SettingsScreen(
     onTestConfig: (ServiceConfig) -> Unit,
     onClearTestResult: () -> Unit,
     onSetPollingSeconds: (Int) -> Unit,
+    onSetAutoCheckUpdates: (Boolean) -> Unit = {},
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (UpdateInfo) -> Unit,
     onExportConfig: () -> String,
@@ -255,13 +257,26 @@ fun SettingsScreen(
                 )
                 Text(
                     text = if (BuildConfig.SELF_UPDATE_ENABLED) {
-                        "Checks GitHub Releases only when you tap the button below."
+                        "Checks GitHub Releases automatically on launch (optional) or on demand."
                     } else {
                         "Updates are managed by F-Droid. You can still check GitHub Releases manually."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = ObsidianTokens.TextSecondary
                 )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Check for updates on launch",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianTokens.TextPrimary
+                    )
+                    Switch(checked = autoCheckUpdates, onCheckedChange = onSetAutoCheckUpdates)
+                }
                 if (!updateStatus.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(updateStatus, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.Cyan)
