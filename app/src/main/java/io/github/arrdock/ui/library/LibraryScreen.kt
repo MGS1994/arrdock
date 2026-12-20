@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -74,6 +77,7 @@ import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.RootFolder
+import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.ui.search.SearchAddScreen
@@ -115,10 +119,15 @@ fun LibraryScreen(
     moviesList: List<LibraryMovie>,
     isLoadingLibrary: Boolean,
     libraryStatus: String?,
+    seasonEpisodes: Map<String, List<SeriesEpisode>> = emptyMap(),
+    loadingSeasonKey: String? = null,
     onRefreshLibrary: () -> Unit,
     onToggleSeriesMonitored: (LibrarySeries) -> Unit,
     onSearchMissingSeries: (LibrarySeries) -> Unit,
     onSearchSeason: (LibrarySeries, Int) -> Unit,
+    onLoadSeasonEpisodes: (Int, Int) -> Unit = { _, _ -> },
+    onToggleEpisodeMonitored: (Int, SeriesEpisode) -> Unit = { _, _ -> },
+    onSearchEpisode: (SeriesEpisode) -> Unit = {},
     onRefreshSeries: (LibrarySeries) -> Unit,
     onDeleteSeries: (LibrarySeries, Boolean, Boolean) -> Unit,
     onToggleMovieMonitored: (LibraryMovie) -> Unit,
@@ -311,6 +320,7 @@ fun LibraryScreen(
                                 PosterGridTile(
                                     loader = posterLoader,
                                     url = series.posterUrl,
+                                    fallbackUrl = series.fallbackPosterUrl,
                                     title = series.title,
                                     apiKey = sonarrConfig.apiKey,
                                     allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
@@ -405,6 +415,7 @@ fun LibraryScreen(
                                 PosterGridTile(
                                     loader = posterLoader,
                                     url = movie.posterUrl,
+                                    fallbackUrl = movie.fallbackPosterUrl,
                                     title = movie.title,
                                     apiKey = radarrConfig.apiKey,
                                     allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
@@ -447,10 +458,15 @@ fun LibraryScreen(
             loader = posterLoader,
             apiKey = sonarrConfig.apiKey,
             allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
+            seasonEpisodes = seasonEpisodes,
+            loadingSeasonKey = loadingSeasonKey,
             onDismiss = { selectedSeries = null },
             onToggleMonitored = { onToggleSeriesMonitored(series) },
             onSearchMissing = { onSearchMissingSeries(series) },
             onSearchSeason = { seasonNum -> onSearchSeason(series, seasonNum) },
+            onLoadSeasonEpisodes = { seasonNum -> onLoadSeasonEpisodes(series.id, seasonNum) },
+            onToggleEpisodeMonitored = { ep -> onToggleEpisodeMonitored(series.id, ep) },
+            onSearchEpisode = onSearchEpisode,
             onRefresh = { onRefreshSeries(series) },
             onDelete = { deleteFiles, addExclusion ->
                 onDeleteSeries(series, deleteFiles, addExclusion)
@@ -528,6 +544,7 @@ private fun EmptyLibraryCard(message: String) {
 private fun PosterGridTile(
     loader: PosterLoader,
     url: String?,
+    fallbackUrl: String? = null,
     title: String,
     apiKey: String?,
     allowSelfSignedTls: Boolean,
@@ -543,6 +560,7 @@ private fun PosterGridTile(
         PosterImage(
             loader = loader,
             url = url,
+            fallbackUrl = fallbackUrl,
             title = title,
             apiKey = apiKey,
             allowSelfSignedTls = allowSelfSignedTls,
@@ -603,6 +621,7 @@ private fun SeriesBentoRow(
             PosterImage(
                 loader = loader,
                 url = series.posterUrl,
+                fallbackUrl = series.fallbackPosterUrl,
                 title = series.title,
                 apiKey = apiKey,
                 allowSelfSignedTls = allowSelfSignedTls,
@@ -616,21 +635,21 @@ private fun SeriesBentoRow(
                     StatusDot(color = accent, size = 7.dp)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = buildString {
-                            append(series.title)
-                            if (series.year != null) append(" (${series.year})")
-                        },
+                        text = series.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = ObsidianTokens.TextPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 TabularText(
-                    text = "${series.episodeFileCount}/${series.totalEpisodeCount} eps • ${Formatters.bytes(series.sizeOnDisk)}",
+                    text = buildString {
+                        if (series.year != null) append("${series.year} • ")
+                        append("${series.episodeFileCount}/${series.totalEpisodeCount} eps • ${Formatters.bytes(series.sizeOnDisk)}")
+                    },
                     style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
                 )
                 Spacer(Modifier.height(6.dp))
@@ -678,6 +697,7 @@ private fun MovieBentoRow(
             PosterImage(
                 loader = loader,
                 url = movie.posterUrl,
+                fallbackUrl = movie.fallbackPosterUrl,
                 title = movie.title,
                 apiKey = apiKey,
                 allowSelfSignedTls = allowSelfSignedTls,
@@ -691,21 +711,21 @@ private fun MovieBentoRow(
                     StatusDot(color = accent, size = 7.dp)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = buildString {
-                            append(movie.title)
-                            if (movie.year != null) append(" (${movie.year})")
-                        },
+                        text = movie.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = ObsidianTokens.TextPrimary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                 }
                 Spacer(Modifier.height(4.dp))
                 TabularText(
-                    text = if (movie.hasFile) "Downloaded • ${Formatters.bytes(movie.sizeOnDisk)}" else "Missing",
+                    text = buildString {
+                        if (movie.year != null) append("${movie.year} • ")
+                        append(if (movie.hasFile) "Downloaded • ${Formatters.bytes(movie.sizeOnDisk)}" else "Missing")
+                    },
                     style = TextStyle(fontSize = 11.sp, color = accent)
                 )
                 Spacer(Modifier.height(4.dp))
@@ -736,14 +756,20 @@ private fun SeriesDetailsSheet(
     loader: PosterLoader,
     apiKey: String?,
     allowSelfSignedTls: Boolean,
+    seasonEpisodes: Map<String, List<SeriesEpisode>>,
+    loadingSeasonKey: String?,
     onDismiss: () -> Unit,
     onToggleMonitored: () -> Unit,
     onSearchMissing: () -> Unit,
     onSearchSeason: (Int) -> Unit,
+    onLoadSeasonEpisodes: (Int) -> Unit,
+    onToggleEpisodeMonitored: (SeriesEpisode) -> Unit,
+    onSearchEpisode: (SeriesEpisode) -> Unit,
     onRefresh: () -> Unit,
     onDelete: (Boolean, Boolean) -> Unit
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
+    var expandedSeason by remember { mutableStateOf<Int?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
         LazyColumn(
@@ -756,6 +782,7 @@ private fun SeriesDetailsSheet(
                     PosterImage(
                         loader = loader,
                         url = series.posterUrl,
+                        fallbackUrl = series.fallbackPosterUrl,
                         title = series.title,
                         apiKey = apiKey,
                         allowSelfSignedTls = allowSelfSignedTls,
@@ -819,34 +846,145 @@ private fun SeriesDetailsSheet(
 
             if (series.seasons.isNotEmpty()) {
                 item {
-                    Text("SEASONS", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                    Text("SEASONS (TAP TO VIEW EPISODES)", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
                 }
                 items(series.seasons, key = { it.seasonNumber }) { season ->
                     val frac = if (season.totalEpisodeCount > 0) {
                         season.episodeFileCount.toFloat() / season.totalEpisodeCount.toFloat()
                     } else 0f
                     val color = if (frac >= 1f) ObsidianTokens.Emerald else ObsidianTokens.Cyan
-                    BentoCard(contentPadding = 12.dp) {
+                    val isExpanded = expandedSeason == season.seasonNumber
+                    val key = "${series.id}:${season.seasonNumber}"
+                    val episodes = seasonEpisodes[key].orEmpty()
+                    val isLoadingEps = loadingSeasonKey == key
+
+                    BentoCard(
+                        contentPadding = 12.dp,
+                        onClick = {
+                            if (isExpanded) {
+                                expandedSeason = null
+                            } else {
+                                expandedSeason = season.seasonNumber
+                                if (episodes.isEmpty()) {
+                                    onLoadSeasonEpisodes(season.seasonNumber)
+                                }
+                            }
+                        }
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Season ${season.seasonNumber}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ObsidianTokens.TextPrimary
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Season ${season.seasonNumber}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ObsidianTokens.TextPrimary
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                        tint = ObsidianTokens.TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 TabularText(
-                                    text = "${season.episodeFileCount}/${season.totalEpisodeCount} eps • ${Formatters.bytes(season.sizeOnDisk)}",
-                                    style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
+                                    text = if (season.totalEpisodeCount == 0) {
+                                        "No episodes"
+                                    } else {
+                                        "${season.episodeFileCount}/${season.totalEpisodeCount} eps • ${Formatters.bytes(season.sizeOnDisk)}"
+                                    },
+                                    style = TextStyle(
+                                        fontSize = 11.sp,
+                                        color = if (season.totalEpisodeCount == 0) ObsidianTokens.TextMuted else ObsidianTokens.TextSecondary
+                                    )
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 BentoProgressBar(progress = frac, color = color, height = 4.dp)
                             }
                             IconButton(onClick = { onSearchSeason(season.seasonNumber) }) {
                                 Icon(Icons.Rounded.Search, contentDescription = "Search Season", tint = ObsidianTokens.Cyan)
+                            }
+                        }
+
+                        if (isExpanded) {
+                            Spacer(Modifier.height(10.dp))
+                            if (isLoadingEps) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    CircularProgressIndicator(
+                                        color = ObsidianTokens.Cyan,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            } else if (episodes.isEmpty()) {
+                                Text(
+                                    text = "No episodes reported for Season ${season.seasonNumber}.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianTokens.TextMuted
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    episodes.forEach { ep ->
+                                        val dotColor = when {
+                                            ep.hasFile -> ObsidianTokens.Emerald
+                                            ep.monitored -> ObsidianTokens.Amber
+                                            else -> ObsidianTokens.TextMuted
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            StatusDot(color = dotColor, size = 6.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "E${ep.episodeNumber.toString().padStart(2, '0')} • ${ep.title}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = ObsidianTokens.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = buildString {
+                                                        append(if (ep.hasFile) "Downloaded" else "Missing")
+                                                        if (!ep.airDate.isNullOrBlank()) append(" • ${ep.airDate}")
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (ep.hasFile) ObsidianTokens.Emerald else ObsidianTokens.TextMuted
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onToggleEpisodeMonitored(ep) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (ep.monitored) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                                    contentDescription = "Toggle episode monitored",
+                                                    tint = if (ep.monitored) ObsidianTokens.Cyan else ObsidianTokens.TextMuted,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onSearchEpisode(ep) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Search,
+                                                    contentDescription = "Search episode",
+                                                    tint = ObsidianTokens.Cyan,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -895,6 +1033,7 @@ private fun MovieDetailsSheet(
                 PosterImage(
                     loader = loader,
                     url = movie.posterUrl,
+                    fallbackUrl = movie.fallbackPosterUrl,
                     title = movie.title,
                     apiKey = apiKey,
                     allowSelfSignedTls = allowSelfSignedTls,

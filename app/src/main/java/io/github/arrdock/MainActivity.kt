@@ -70,6 +70,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val moviesList by vm.moviesList.collectAsState()
     val isLoadingLibrary by vm.isLoadingLibrary.collectAsState()
     val libraryStatus by vm.libraryStatus.collectAsState()
+    val seasonEpisodes by vm.seasonEpisodes.collectAsState()
+    val loadingSeasonKey by vm.loadingSeasonKey.collectAsState()
 
     val searchType by vm.searchType.collectAsState()
     val searchResults by vm.searchResults.collectAsState()
@@ -155,10 +157,15 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 moviesList = moviesList,
                 isLoadingLibrary = isLoadingLibrary,
                 libraryStatus = libraryStatus,
+                seasonEpisodes = seasonEpisodes,
+                loadingSeasonKey = loadingSeasonKey,
                 onRefreshLibrary = vm::loadLibrary,
                 onToggleSeriesMonitored = vm::toggleSeriesMonitored,
                 onSearchMissingSeries = vm::searchMissingSeries,
                 onSearchSeason = vm::searchSeason,
+                onLoadSeasonEpisodes = vm::loadSeasonEpisodes,
+                onToggleEpisodeMonitored = vm::toggleEpisodeMonitored,
+                onSearchEpisode = vm::searchEpisode,
                 onRefreshSeries = vm::refreshSeries,
                 onDeleteSeries = vm::deleteSeries,
                 onToggleMovieMonitored = vm::toggleMovieMonitored,
@@ -198,6 +205,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onInstallUpdate = vm::installUpdate,
                 onExportConfig = vm::exportConfigJson,
                 onImportConfig = vm::importConfigJson,
+                onClearPosterCache = vm::clearPosterCache,
                 onWipeAllData = vm::wipeAllData,
                 focusService = focusService,
                 modifier = mod

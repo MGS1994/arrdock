@@ -160,6 +160,17 @@ data class SeasonSummary(
     val sizeOnDisk: Long
 )
 
+data class SeriesEpisode(
+    val id: Int,
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    val title: String,
+    val airDate: String?,
+    val hasFile: Boolean,
+    val monitored: Boolean,
+    val overview: String?
+)
+
 data class LibrarySeries(
     val id: Int,
     val title: String,
@@ -174,6 +185,7 @@ data class LibrarySeries(
     val totalEpisodeCount: Int,
     val sizeOnDisk: Long,
     val posterUrl: String?,
+    val fallbackPosterUrl: String? = null,
     val seasons: List<SeasonSummary>
 ) {
     val completionFraction: Float
@@ -195,7 +207,8 @@ data class LibraryMovie(
     val qualityProfileId: Int,
     val rootFolderPath: String,
     val sizeOnDisk: Long,
-    val posterUrl: String?
+    val posterUrl: String?,
+    val fallbackPosterUrl: String? = null
 )
 
 data class QualityProfile(

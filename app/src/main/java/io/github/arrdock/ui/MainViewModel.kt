@@ -10,6 +10,7 @@ import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.RootFolder
+import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentItem
@@ -42,6 +43,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _libraryStatus = MutableStateFlow<String?>(null)
     val libraryStatus: StateFlow<String?> = _libraryStatus.asStateFlow()
+
+    // Keyed by "seriesId:seasonNumber"
+    private val _seasonEpisodes = MutableStateFlow<Map<String, List<SeriesEpisode>>>(emptyMap())
+    val seasonEpisodes: StateFlow<Map<String, List<SeriesEpisode>>> = _seasonEpisodes.asStateFlow()
+
+    private val _loadingSeasonKey = MutableStateFlow<String?>(null)
+    val loadingSeasonKey: StateFlow<String?> = _loadingSeasonKey.asStateFlow()
 
     private val _snapshot = MutableStateFlow(CockpitSnapshot())
     val snapshot: StateFlow<CockpitSnapshot> = _snapshot.asStateFlow()
@@ -223,6 +231,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearLibraryStatus() {
         _libraryStatus.value = null
+    }
+
+    fun loadSeasonEpisodes(seriesId: Int, seasonNumber: Int) {
+        val key = "$seriesId:$seasonNumber"
+        viewModelScope.launch {
+            _loadingSeasonKey.value = key
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.getEpisodes(cfg, seriesId, seasonNumber)) {
+                is ApiResult.Success -> {
+                    _seasonEpisodes.value = _seasonEpisodes.value.toMutableMap().apply { put(key, res.data) }
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+            if (_loadingSeasonKey.value == key) _loadingSeasonKey.value = null
+        }
+    }
+
+    fun toggleEpisodeMonitored(seriesId: Int, episode: SeriesEpisode) {
+        val key = "$seriesId:${episode.seasonNumber}"
+        val target = !episode.monitored
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.toggleEpisodeMonitored(cfg, episode.id, target)) {
+                is ApiResult.Success -> {
+                    _seasonEpisodes.value = _seasonEpisodes.value.toMutableMap().apply {
+                        val list = get(key).orEmpty()
+                        put(key, list.map { if (it.id == episode.id) it.copy(monitored = target) else it })
+                    }
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun searchEpisode(episode: SeriesEpisode) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.triggerEpisodeSearch(cfg, episode.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Searching S${episode.seasonNumber}E${episode.episodeNumber}: ${episode.title}"
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
     }
 
     fun toggleSeriesMonitored(series: LibrarySeries) {
@@ -428,6 +478,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPollingSeconds(seconds: Int) {
         container.credentialStore.setPollingIntervalSeconds(seconds)
+    }
+
+    fun clearPosterCache() {
+        container.posterLoader.clearCache()
+        _backupStatus.value = "Poster cache cleared."
     }
 
     fun wipeAllData() {

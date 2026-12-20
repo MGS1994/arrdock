@@ -1,0 +1,7 @@
+ArrDock v1.3.1
+- Fixed Sonarr & Radarr poster loading (/api/v3/MediaCover auth path + ?apikey= retry + remoteUrl fallback without leaking API keys)
+- Added expandable Episodes list when tapping any Season card in Show Details
+- Episode rows show downloaded/missing status, air date, 1-tap Monitor toggle, and 1-tap Search Episode
+- Moved release year to the metadata line & allowed 2-line titles so long anime/movie titles are never cut off
+- Clearly labeled 0/0 episode seasons as "No episodes" in muted styling
+- Added "Clear Posters" cache button in Settings

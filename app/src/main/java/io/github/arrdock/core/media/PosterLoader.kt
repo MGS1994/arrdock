@@ -26,42 +26,65 @@ class PosterLoader(context: Context) {
 
     suspend fun load(
         url: String,
+        fallbackUrl: String? = null,
         apiKey: String? = null,
         allowSelfSignedTls: Boolean = false
     ): Bitmap? = withContext(Dispatchers.IO) {
-        if (url.isBlank()) return@withContext null
+        if (url.isBlank() && fallbackUrl.isNullOrBlank()) return@withContext null
 
-        val key = sha256(url)
-        memCache.get(key)?.let { return@withContext it }
+        val primaryKey = sha256(url.ifBlank { fallbackUrl.orEmpty() })
+        memCache.get(primaryKey)?.let { return@withContext it }
 
-        val diskFile = File(cacheDir, "$key.img")
+        val diskFile = File(cacheDir, "$primaryKey.img")
         if (diskFile.exists() && diskFile.length() > 0L) {
             decodeSampled(diskFile.readBytes())?.also {
-                memCache.put(key, it)
+                memCache.put(primaryKey, it)
                 return@withContext it
             }
         }
 
-        val bytes = runCatching {
-            val client = NetworkFactory.createClient(allowSelfSignedTls, timeoutSeconds = 12)
-            val reqBuilder = Request.Builder().url(url).get()
-            if (!apiKey.isNullOrBlank()) {
-                reqBuilder.addHeader("X-Api-Key", apiKey)
-            }
-            client.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) return@runCatching null
-                resp.body?.bytes()
-            }
-        }.getOrNull() ?: return@withContext null
+        // 1. Try primary URL with X-Api-Key header (privacy-first local /api/v3/mediacover).
+        var bytes: ByteArray? = if (url.isNotBlank()) {
+            fetchBytes(url, apiKey, allowSelfSignedTls)
+        } else null
+
+        // 2. Retry local URL with ?apikey= query param (helps proxies/versions that drop header on images).
+        if (bytes == null && url.isNotBlank() && !apiKey.isNullOrBlank() && !url.contains("apikey=", ignoreCase = true)) {
+            val sep = if (url.contains("?")) "&" else "?"
+            bytes = fetchBytes("$url${sep}apikey=$apiKey", null, allowSelfSignedTls)
+        }
+
+        // 3. Fall back to remoteUrl WITHOUT sending X-Api-Key (never leak API keys externally).
+        if (bytes == null && !fallbackUrl.isNullOrBlank() && fallbackUrl != url) {
+            bytes = fetchBytes(fallbackUrl, null, allowSelfSignedTls = false)
+        }
+
+        if (bytes == null) return@withContext null
 
         val bitmap = decodeSampled(bytes) ?: return@withContext null
-        memCache.put(key, bitmap)
+        memCache.put(primaryKey, bitmap)
         runCatching {
             diskFile.writeBytes(bytes)
             pruneDiskCacheIfNeeded()
         }
         bitmap
     }
+
+    private fun fetchBytes(
+        url: String,
+        apiKey: String?,
+        allowSelfSignedTls: Boolean
+    ): ByteArray? = runCatching {
+        val client = NetworkFactory.createClient(allowSelfSignedTls, timeoutSeconds = 12)
+        val reqBuilder = Request.Builder().url(url).get()
+        if (!apiKey.isNullOrBlank()) {
+            reqBuilder.addHeader("X-Api-Key", apiKey)
+        }
+        client.newCall(reqBuilder.build()).execute().use { resp ->
+            if (!resp.isSuccessful) return@runCatching null
+            resp.body?.bytes()
+        }
+    }.getOrNull()
 
     private fun decodeSampled(bytes: ByteArray, reqWidth: Int = 360, reqHeight: Int = 540): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -77,6 +100,13 @@ class PosterLoader(context: Context) {
             inPreferredConfig = Bitmap.Config.RGB_565
         }
         return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }.getOrNull()
+    }
+
+    fun clearCache() {
+        memCache.evictAll()
+        runCatching {
+            cacheDir.listFiles()?.forEach { it.delete() }
+        }
     }
 
     private fun pruneDiskCacheIfNeeded() {

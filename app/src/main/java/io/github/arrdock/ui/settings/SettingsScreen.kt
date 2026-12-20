@@ -67,6 +67,7 @@ fun SettingsScreen(
     onInstallUpdate: (UpdateInfo) -> Unit,
     onExportConfig: () -> String,
     onImportConfig: (String) -> Unit,
+    onClearPosterCache: () -> Unit = {},
     onWipeAllData: () -> Unit,
     focusService: ServiceType? = null,
     modifier: Modifier = Modifier
@@ -227,6 +228,16 @@ fun SettingsScreen(
                         )
                     ) {
                         Text("Import JSON", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = onClearPosterCache,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CardSurfaceSolid,
+                            contentColor = ObsidianTokens.TextSecondary
+                        )
+                    ) {
+                        Text("Clear Posters", fontSize = 12.sp)
                     }
                 }
             }

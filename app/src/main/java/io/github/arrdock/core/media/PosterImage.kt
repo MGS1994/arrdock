@@ -34,17 +34,23 @@ fun PosterImage(
     loader: PosterLoader,
     url: String?,
     title: String,
+    fallbackUrl: String? = null,
     apiKey: String? = null,
     allowSelfSignedTls: Boolean = false,
     cornerRadius: Dp = 12.dp,
     accentColor: Color = ObsidianTokens.Cyan,
     modifier: Modifier = Modifier
 ) {
-    var bitmap by remember(url) { mutableStateOf<Bitmap?>(null) }
+    var bitmap by remember(url, fallbackUrl) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(url, apiKey, allowSelfSignedTls) {
-        bitmap = if (!url.isNullOrBlank()) {
-            loader.load(url = url, apiKey = apiKey, allowSelfSignedTls = allowSelfSignedTls)
+    LaunchedEffect(url, fallbackUrl, apiKey, allowSelfSignedTls) {
+        bitmap = if (!url.isNullOrBlank() || !fallbackUrl.isNullOrBlank()) {
+            loader.load(
+                url = url.orEmpty(),
+                fallbackUrl = fallbackUrl,
+                apiKey = apiKey,
+                allowSelfSignedTls = allowSelfSignedTls
+            )
         } else {
             null
         }

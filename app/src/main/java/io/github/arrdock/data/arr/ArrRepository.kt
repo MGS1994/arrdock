@@ -8,6 +8,7 @@ import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeasonSummary
+import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
@@ -293,6 +294,7 @@ class ArrRepository(private val type: ServiceType) {
                         totalEpisodeCount = stats?.episodeCount ?: stats?.totalEpisodeCount ?: 0,
                         sizeOnDisk = stats?.sizeOnDisk ?: 0L,
                         posterUrl = extractPosterUrl(s.images, config, preferLocal = true),
+                        fallbackPosterUrl = extractPosterUrl(s.images, config, preferLocal = false),
                         seasons = s.seasons.filter { it.seasonNumber > 0 }.map { sea ->
                             SeasonSummary(
                                 seasonNumber = sea.seasonNumber,
@@ -327,7 +329,8 @@ class ArrRepository(private val type: ServiceType) {
                         qualityProfileId = m.qualityProfileId,
                         rootFolderPath = m.rootFolderPath,
                         sizeOnDisk = m.sizeOnDisk,
-                        posterUrl = extractPosterUrl(m.images, config, preferLocal = true)
+                        posterUrl = extractPosterUrl(m.images, config, preferLocal = true),
+                        fallbackPosterUrl = extractPosterUrl(m.images, config, preferLocal = false)
                     )
                 }.sortedBy { it.title.lowercase() }
                 ApiResult.Success(items, res.latencyMs)
@@ -378,6 +381,49 @@ class ArrRepository(private val type: ServiceType) {
             put("seriesId", seriesId)
             put("seasonNumber", seasonNumber)
         })
+
+    suspend fun triggerEpisodeSearch(config: ServiceConfig, episodeId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "EpisodeSearch")
+            put("episodeIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(episodeId))))
+        })
+
+    suspend fun getEpisodes(config: ServiceConfig, seriesId: Int, seasonNumber: Int): ApiResult<List<SeriesEpisode>> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext ApiResult.Error("Sonarr is not configured")
+            when (val res = get(config, "/api/v3/episode?seriesId=$seriesId&seasonNumber=$seasonNumber")) {
+                is ApiResult.Success -> runCatching {
+                    val items = json.decodeFromString<List<SonarrEpisodeDto>>(res.data)
+                        .sortedBy { it.episodeNumber }
+                        .map { ep ->
+                            SeriesEpisode(
+                                id = ep.id,
+                                seasonNumber = ep.seasonNumber,
+                                episodeNumber = ep.episodeNumber,
+                                title = ep.title.ifBlank { "Episode ${ep.episodeNumber}" },
+                                airDate = ep.airDate,
+                                hasFile = ep.hasFile,
+                                monitored = ep.monitored,
+                                overview = ep.overview
+                            )
+                        }
+                    ApiResult.Success(items, res.latencyMs)
+                }.getOrElse { ApiResult.Error("Failed to parse episodes") }
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun toggleEpisodeMonitored(config: ServiceConfig, episodeId: Int, monitored: Boolean): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = buildJsonObject {
+                put("episodeIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(episodeId))))
+                put("monitored", monitored)
+            }
+            when (val res = put(config, "/api/v3/episode/monitor", payload.toString())) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
 
     suspend fun triggerSeriesRefresh(config: ServiceConfig, seriesId: Int): ApiResult<Unit> =
         postCommand(config, buildJsonObject {
@@ -447,6 +493,8 @@ class ArrRepository(private val type: ServiceType) {
         return if (preferLocal) {
             when {
                 !localPath.isNullOrBlank() && localPath.startsWith("http", ignoreCase = true) -> localPath
+                !localPath.isNullOrBlank() && localPath.startsWith("/MediaCover/", ignoreCase = true) ->
+                    "${config.normalizedBaseUrl()}/api/v3$localPath"
                 !localPath.isNullOrBlank() -> "${config.normalizedBaseUrl()}${if (localPath.startsWith("/")) "" else "/"}$localPath"
                 !remoteUrl.isNullOrBlank() -> remoteUrl
                 else -> null
@@ -455,11 +503,25 @@ class ArrRepository(private val type: ServiceType) {
             when {
                 !remoteUrl.isNullOrBlank() -> remoteUrl
                 !localPath.isNullOrBlank() && localPath.startsWith("http", ignoreCase = true) -> localPath
+                !localPath.isNullOrBlank() && localPath.startsWith("/MediaCover/", ignoreCase = true) ->
+                    "${config.normalizedBaseUrl()}/api/v3$localPath"
                 !localPath.isNullOrBlank() -> "${config.normalizedBaseUrl()}${if (localPath.startsWith("/")) "" else "/"}$localPath"
                 else -> null
             }
         }
     }
+
+    @Serializable
+    private data class SonarrEpisodeDto(
+        val id: Int = 0,
+        val seasonNumber: Int = 0,
+        val episodeNumber: Int = 0,
+        val title: String = "",
+        val airDate: String? = null,
+        val hasFile: Boolean = false,
+        val monitored: Boolean = false,
+        val overview: String? = null
+    )
 
     @Serializable
     private data class SonarrSeriesDto(
