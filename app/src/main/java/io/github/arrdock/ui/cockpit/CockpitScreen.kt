@@ -3,9 +3,11 @@ package io.github.arrdock.ui.cockpit
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +52,7 @@ import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.design.ServiceStatusPill
 import io.github.arrdock.core.design.SpeedSparkline
+import io.github.arrdock.core.design.StatusDot
 import io.github.arrdock.core.design.TabularText
 import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.DiskWarningLevel
@@ -65,7 +68,7 @@ fun CockpitScreen(
     snapshot: CockpitSnapshot,
     downHistory: List<Long>,
     upHistory: List<Long>,
-    isRefreshing: Boolean,
+    isManualRefreshing: Boolean,
     onRefresh: () -> Unit,
     onTogglePauseAll: () -> Unit,
     onToggleAltSpeed: () -> Unit,
@@ -75,10 +78,11 @@ fun CockpitScreen(
     modifier: Modifier = Modifier
 ) {
     val hasAnyConfigured = snapshot.health.values.any { it.configured }
+    val anyOnline = snapshot.health.values.any { it.online }
     var showJellyfinSheet by remember { mutableStateOf(false) }
 
     PullToRefreshBox(
-        isRefreshing = isRefreshing,
+        isRefreshing = isManualRefreshing,
         onRefresh = onRefresh,
         modifier = modifier.fillMaxSize()
     ) {
@@ -87,7 +91,7 @@ fun CockpitScreen(
             contentPadding = PaddingValues(ObsidianTokens.ScreenPadding),
             verticalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
         ) {
-            // Header
+            // Calm, flicker-free header
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -99,11 +103,20 @@ fun CockpitScreen(
                             text = "ArrDock",
                             style = MaterialTheme.typography.headlineSmall
                         )
-                        Text(
-                            text = if (isRefreshing) "Syncing local stack…" else "Obsidian Bento Cockpit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ObsidianTokens.TextMuted
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StatusDot(
+                                color = if (anyOnline) ObsidianTokens.Emerald else ObsidianTokens.TextMuted,
+                                size = 6.dp
+                            )
+                            Text(
+                                text = if (anyOnline) "Live • Obsidian Bento" else "Obsidian Bento Cockpit",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianTokens.TextMuted
+                            )
+                        }
                     }
                     IconButton(onClick = onRefresh) {
                         Icon(
@@ -175,27 +188,60 @@ fun CockpitScreen(
                 }
             }
 
-            // Bento Row: qBittorrent Speed + Sparkline + 1-Tap Controls & Jellyfin Pulse
+            // Balanced Bento Row: Redesigned Live Transfer Tile + Jellyfin Pulse Tile
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
                 ) {
+                    val altActive = snapshot.transfer.altSpeedEnabled
+                    val transferAccent = if (altActive) ObsidianTokens.Amber else ObsidianTokens.Cyan
+
                     BentoCard(
-                        modifier = Modifier.weight(1.25f),
-                        accentGlow = if (snapshot.transfer.altSpeedEnabled) ObsidianTokens.Amber else ObsidianTokens.Cyan,
-                        borderColor = if (snapshot.transfer.altSpeedEnabled) {
-                            ObsidianTokens.Amber.copy(alpha = 0.45f)
-                        } else {
-                            ObsidianTokens.CardBorder
-                        }
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .fillMaxHeight(),
+                        accentGlow = transferAccent,
+                        borderColor = if (altActive) transferAccent.copy(alpha = 0.45f) else ObsidianTokens.CardBorder
                     ) {
-                        Text(
-                            text = "TRANSFER",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ObsidianTokens.Cyan
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        // Clean header matching Jellyfin & Disk Space tiles
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "TRANSFER",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = transferAccent
+                            )
+                            if (altActive) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = ObsidianTokens.AmberDim,
+                                    border = BorderStroke(1.dp, ObsidianTokens.Amber.copy(alpha = 0.4f))
+                                ) {
+                                    Text(
+                                        text = "ALT",
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ObsidianTokens.Amber,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            } else {
+                                TabularText(
+                                    text = "${snapshot.transfer.activeDownloading} DL",
+                                    style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted)
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // Live download speed (primary metric, matching Jellyfin's bold visual weight)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 Icons.Rounded.ArrowDownward,
@@ -206,70 +252,119 @@ fun CockpitScreen(
                             Spacer(Modifier.width(4.dp))
                             TabularText(
                                 text = Formatters.speed(snapshot.transfer.dlSpeedBytesPerSec),
-                                style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
+                                style = TextStyle(
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ObsidianTokens.TextPrimary
+                                )
                             )
                         }
+
                         Spacer(Modifier.height(2.dp))
+
+                        // Live upload speed (secondary metric)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 Icons.Rounded.ArrowUpward,
                                 contentDescription = null,
                                 tint = ObsidianTokens.Emerald,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                             Spacer(Modifier.width(4.dp))
                             TabularText(
                                 text = Formatters.speed(snapshot.transfer.ulSpeedBytesPerSec),
-                                style = TextStyle(fontSize = 13.sp, color = ObsidianTokens.TextSecondary)
+                                style = TextStyle(fontSize = 12.sp, color = ObsidianTokens.TextSecondary)
                             )
                         }
+
                         Spacer(Modifier.height(6.dp))
-                        SpeedSparkline(downSamples = downHistory, upSamples = upHistory)
+
+                        // Compact live sparkline
+                        SpeedSparkline(
+                            downSamples = downHistory,
+                            upSamples = upHistory,
+                            modifier = Modifier.height(24.dp)
+                        )
+
+                        Spacer(Modifier.weight(1f))
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+
+                        // Matched Obsidian pill controls
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             val pauseAll = !snapshot.transfer.allPaused
-                            FilledTonalButton(
+                            Surface(
                                 onClick = onTogglePauseAll,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.weight(1f).height(34.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(32.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (pauseAll) ObsidianTokens.CyanDim else ObsidianTokens.EmeraldDim,
-                                    contentColor = if (pauseAll) ObsidianTokens.Cyan else ObsidianTokens.Emerald
+                                color = if (pauseAll) ObsidianTokens.CyanDim else ObsidianTokens.EmeraldDim,
+                                border = BorderStroke(
+                                    1.dp,
+                                    (if (pauseAll) ObsidianTokens.Cyan else ObsidianTokens.Emerald).copy(alpha = 0.3f)
                                 )
                             ) {
-                                Icon(
-                                    imageVector = if (pauseAll) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text(if (pauseAll) "Pause" else "Resume", fontSize = 11.sp, maxLines = 1)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (pauseAll) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = if (pauseAll) ObsidianTokens.Cyan else ObsidianTokens.Emerald,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = if (pauseAll) "Pause" else "Resume",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (pauseAll) ObsidianTokens.Cyan else ObsidianTokens.Emerald
+                                    )
+                                }
                             }
-                            FilledTonalButton(
+
+                            Surface(
                                 onClick = onToggleAltSpeed,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                modifier = Modifier.height(34.dp),
+                                modifier = Modifier.height(32.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = if (snapshot.transfer.altSpeedEnabled) ObsidianTokens.AmberDim else ObsidianTokens.CardSurfaceSolid,
-                                    contentColor = if (snapshot.transfer.altSpeedEnabled) ObsidianTokens.Amber else ObsidianTokens.TextSecondary
+                                color = if (altActive) ObsidianTokens.AmberDim else ObsidianTokens.CardSurfaceSolid,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (altActive) ObsidianTokens.Amber.copy(alpha = 0.45f) else ObsidianTokens.CardBorder
                                 )
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Speed,
-                                    contentDescription = "Alt-Speed",
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Spacer(Modifier.width(3.dp))
-                                Text("Alt", fontSize = 11.sp)
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Speed,
+                                        contentDescription = "Alt-Speed",
+                                        tint = if (altActive) ObsidianTokens.Amber else ObsidianTokens.TextSecondary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "Alt",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (altActive) ObsidianTokens.Amber else ObsidianTokens.TextSecondary
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Jellyfin Pulse Tile (tap for active sessions sheet)
+                    // Jellyfin Pulse Tile (matched height)
                     BentoCard(
-                        modifier = Modifier.weight(0.95f),
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .fillMaxHeight(),
                         accentGlow = ObsidianTokens.Violet,
                         onClick = { showJellyfinSheet = true }
                     ) {
@@ -281,35 +376,36 @@ fun CockpitScreen(
                         Spacer(Modifier.height(8.dp))
                         TabularText(
                             text = "${snapshot.jellyfinPulse.activeStreams}",
-                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
+                            style = TextStyle(
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ObsidianTokens.TextPrimary
+                            )
                         )
                         Text(
                             text = if (snapshot.jellyfinPulse.activeStreams == 1) "active stream" else "active streams",
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianTokens.TextSecondary
                         )
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(8.dp))
                         TabularText(
                             text = "${snapshot.jellyfinPulse.movieCount} movies • ${snapshot.jellyfinPulse.seriesCount} shows",
                             style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextMuted),
                             maxLines = 2
                         )
-                        Spacer(Modifier.height(6.dp))
-                        if (snapshot.jellyfinPulse.nowPlaying.isNotEmpty()) {
-                            Text(
-                                text = snapshot.jellyfinPulse.nowPlaying.first(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianTokens.Violet,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            Text(
-                                text = "Tap for details",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianTokens.TextMuted
-                            )
-                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = snapshot.jellyfinPulse.nowPlaying.firstOrNull() ?: "Tap for details",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (snapshot.jellyfinPulse.nowPlaying.isNotEmpty()) {
+                                ObsidianTokens.Violet
+                            } else {
+                                ObsidianTokens.TextMuted
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -451,6 +547,7 @@ private fun JellyfinDetailsSheet(
                     )
                 }
             } else {
+                Text("NOW PLAYING", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Violet)
                 pulse.sessions.forEach { session ->
                     BentoCard(accentGlow = ObsidianTokens.Violet) {
                         Row(
@@ -492,6 +589,40 @@ private fun JellyfinDetailsSheet(
                                 text = "${(session.progress * 100).toInt()}% watched",
                                 style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted)
                             )
+                        }
+                    }
+                }
+            }
+
+            if (pulse.recentlyAdded.isNotEmpty()) {
+                Text("RECENTLY ADDED", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Emerald)
+                BentoCard {
+                    pulse.recentlyAdded.forEachIndexed { idx, item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = buildString {
+                                    append(item.name)
+                                    if (item.year != null) append(" (${item.year})")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianTokens.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = item.type,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ObsidianTokens.TextMuted
+                            )
+                        }
+                        if (idx < pulse.recentlyAdded.lastIndex) {
+                            Spacer(Modifier.height(6.dp))
                         }
                     }
                 }

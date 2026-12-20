@@ -13,18 +13,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -55,33 +60,85 @@ private enum class QueueFilter(val label: String) {
     STALLED("Stalled")
 }
 
+private enum class QueueSort(val label: String) {
+    SPEED("Speed"),
+    PROGRESS("Progress"),
+    NAME("Name"),
+    ETA("ETA"),
+    SIZE("Size"),
+    RATIO("Ratio")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueScreen(
     torrents: List<TorrentItem>,
-    isRefreshing: Boolean = false,
+    allPaused: Boolean = false,
+    isManualRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
+    onTogglePauseAll: () -> Unit = {},
+    onReannounceStalled: () -> Unit = {},
     onTogglePause: (TorrentItem) -> Unit,
     onReannounce: (TorrentItem) -> Unit,
     onDelete: (TorrentItem, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var filter by remember { mutableStateOf(QueueFilter.ALL) }
+    var sort by remember { mutableStateOf(QueueSort.SPEED) }
+    var searchQuery by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<TorrentItem?>(null) }
 
-    val filtered = remember(torrents, filter) {
-        when (filter) {
+    val stalledCount = remember(torrents) { torrents.count { it.isStalled } }
+
+    val filtered = remember(torrents, filter, sort, searchQuery) {
+        val base = when (filter) {
             QueueFilter.ALL -> torrents
             QueueFilter.DOWNLOADING -> torrents.filter { it.isDownloading }
             QueueFilter.SEEDING -> torrents.filter { it.isSeeding }
             QueueFilter.PAUSED -> torrents.filter { it.isPaused }
             QueueFilter.STALLED -> torrents.filter { it.isStalled }
         }
+        val searched = if (searchQuery.isBlank()) {
+            base
+        } else {
+            val q = searchQuery.trim()
+            base.filter { it.name.contains(q, ignoreCase = true) }
+        }
+        when (sort) {
+            QueueSort.SPEED -> searched.sortedByDescending { it.dlSpeed + it.ulSpeed }
+            QueueSort.PROGRESS -> searched.sortedByDescending { it.progress }
+            QueueSort.NAME -> searched.sortedBy { it.name.lowercase() }
+            QueueSort.ETA -> searched.sortedBy { if (it.etaSeconds <= 0L) Long.MAX_VALUE else it.etaSeconds }
+            QueueSort.SIZE -> searched.sortedByDescending { it.sizeBytes }
+            QueueSort.RATIO -> searched.sortedByDescending { it.ratio }
+        }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 12.dp)) {
-            Text("Download Queue", style = MaterialTheme.typography.headlineSmall)
+        Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Download Queue", style = MaterialTheme.typography.headlineSmall)
+                TabularText(
+                    text = "${filtered.size}/${torrents.size}",
+                    style = TextStyle(fontSize = 12.sp, color = ObsidianTokens.TextMuted)
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Filter queue…", color = ObsidianTokens.TextMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianTokens.Cyan) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
             Spacer(Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(QueueFilter.entries) { f ->
@@ -98,17 +155,66 @@ fun QueueScreen(
                     )
                 }
             }
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(QueueSort.entries) { s ->
+                    FilterChip(
+                        selected = sort == s,
+                        onClick = { sort = s },
+                        label = { Text("Sort: ${s.label}", fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ObsidianTokens.EmeraldDim,
+                            selectedLabelColor = ObsidianTokens.Emerald,
+                            containerColor = ObsidianTokens.Surface,
+                            labelColor = ObsidianTokens.TextMuted
+                        )
+                    )
+                }
+            }
+
+            if (torrents.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = onTogglePauseAll,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.height(32.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (allPaused) ObsidianTokens.EmeraldDim else ObsidianTokens.CyanDim,
+                            contentColor = if (allPaused) ObsidianTokens.Emerald else ObsidianTokens.Cyan
+                        )
+                    ) {
+                        Text(if (allPaused) "Resume All" else "Pause All", fontSize = 11.sp)
+                    }
+                    if (stalledCount > 0) {
+                        FilledTonalButton(
+                            onClick = onReannounceStalled,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = ObsidianTokens.AmberDim,
+                                contentColor = ObsidianTokens.Amber
+                            )
+                        ) {
+                            Text("Reannounce Stalled ($stalledCount)", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
         }
 
         PullToRefreshBox(
-            isRefreshing = isRefreshing,
+            isRefreshing = isManualRefreshing,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize()
         ) {
             if (filtered.isEmpty()) {
                 BentoCard(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
                     Text(
-                        text = "No torrents match \"${filter.label}\".",
+                        text = if (searchQuery.isNotBlank()) "No torrents match \"$searchQuery\"."
+                        else "No torrents match \"${filter.label}\".",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ObsidianTokens.TextSecondary
                     )

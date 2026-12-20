@@ -35,8 +35,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _upHistory = MutableStateFlow<List<Long>>(emptyList())
     val upHistory: StateFlow<List<Long>> = _upHistory.asStateFlow()
 
-    private val _isRefreshing = MutableStateFlow(false)
-    val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
+    // Drives PullToRefreshBox ONLY on explicit user pull/tap (never on silent background polls).
+    private val _isManualRefreshing = MutableStateFlow(false)
+    val isManualRefreshing: StateFlow<Boolean> = _isManualRefreshing.asStateFlow()
+
+    private var isSyncInFlight = false
 
     // Search & Add options state
     private val _searchType = MutableStateFlow(ServiceType.RADARR)
@@ -56,6 +59,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _addFolders = MutableStateFlow<List<RootFolder>>(emptyList())
     val addFolders: StateFlow<List<RootFolder>> = _addFolders.asStateFlow()
+
+    private val _preferredProfileId = MutableStateFlow<Int?>(null)
+    val preferredProfileId: StateFlow<Int?> = _preferredProfileId.asStateFlow()
+
+    private val _preferredFolder = MutableStateFlow<String?>(null)
+    val preferredFolder: StateFlow<String?> = _preferredFolder.asStateFlow()
 
     private val _isLoadingAddOptions = MutableStateFlow(false)
     val isLoadingAddOptions: StateFlow<Boolean> = _isLoadingAddOptions.asStateFlow()
@@ -83,7 +92,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
-            refresh()
+            refresh(manual = false)
             while (isActive) {
                 val interval = pollingSeconds.value
                 if (interval <= 0) {
@@ -92,23 +101,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 delay(interval * 1000L)
                 if (configs.value.values.any { it.isConfigured }) {
-                    refresh()
+                    refresh(manual = false)
                 }
             }
         }
     }
 
-    fun refresh() {
-        if (_isRefreshing.value) return
+    fun refreshManual() = refresh(manual = true)
+
+    fun refresh(manual: Boolean = false) {
+        if (isSyncInFlight) return
         viewModelScope.launch {
-            _isRefreshing.value = true
+            isSyncInFlight = true
+            if (manual) _isManualRefreshing.value = true
             runCatching {
                 val next = container.cockpitAggregator.refresh()
                 _snapshot.value = next
                 _downHistory.value = (_downHistory.value + next.transfer.dlSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
                 _upHistory.value = (_upHistory.value + next.transfer.ulSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
             }
-            _isRefreshing.value = false
+            if (manual) _isManualRefreshing.value = false
+            isSyncInFlight = false
         }
     }
 
@@ -117,7 +130,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
             val shouldPause = !_snapshot.value.transfer.allPaused
             container.qbitRepository.setPaused(cfg, "all", shouldPause)
-            refresh()
+            refresh(manual = false)
         }
     }
 
@@ -125,7 +138,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
             container.qbitRepository.toggleAltSpeed(cfg)
-            refresh()
+            refresh(manual = false)
         }
     }
 
@@ -133,7 +146,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
             container.qbitRepository.setPaused(cfg, item.hash, pause = !item.isPaused)
-            refresh()
+            refresh(manual = false)
         }
     }
 
@@ -144,11 +157,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun reannounceStalled() {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            val stalledHashes = _snapshot.value.torrents.filter { it.isStalled }.joinToString("|") { it.hash }
+            if (stalledHashes.isNotBlank()) {
+                container.qbitRepository.reannounce(cfg, stalledHashes)
+                refresh(manual = false)
+            }
+        }
+    }
+
     fun deleteTorrent(item: TorrentItem, deleteFiles: Boolean) {
         viewModelScope.launch {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
             container.qbitRepository.deleteTorrent(cfg, item.hash, deleteFiles)
-            refresh()
+            refresh(manual = false)
         }
     }
 
@@ -179,6 +203,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadAddOptions(type: ServiceType) {
         viewModelScope.launch {
             _isLoadingAddOptions.value = true
+            _preferredProfileId.value = container.credentialStore.getLastProfileId(type)
+            _preferredFolder.value = container.credentialStore.getLastRootFolder(type)
             val repo = if (type == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
             val cfg = container.credentialStore.getConfig(type)
             _addProfiles.value = repo.getQualityProfiles(cfg)
@@ -189,6 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmAdd(item: MediaSearchResult, profileId: Int, rootFolderPath: String) {
         viewModelScope.launch {
+            container.credentialStore.saveLastAddSelection(item.type, profileId, rootFolderPath)
             val repo = if (item.type == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
             val cfg = container.credentialStore.getConfig(item.type)
             when (val res = repo.addMedia(cfg, item, profileId, rootFolderPath)) {
@@ -229,7 +256,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveConfig(config: ServiceConfig) {
         container.credentialStore.saveConfig(config)
-        refresh()
+        refresh(manual = false)
     }
 
     fun exportConfigJson(): String {
@@ -241,7 +268,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.credentialStore.importJson(raw)
             .onSuccess { count ->
                 _backupStatus.value = "Imported $count configured service(s)."
-                refresh()
+                refresh(manual = false)
             }
             .onFailure {
                 _backupStatus.value = "Import failed: ${it.message ?: "Invalid JSON"}"
@@ -290,6 +317,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val res = container.appUpdater.downloadAndInstallApk(
                 context = getApplication(),
                 downloadUrl = url,
+                expectedFileName = info.apkFileName,
+                checksumsUrl = info.checksumsUrl,
                 onProgress = { _updateProgress.value = it }
             )
             when (res) {

@@ -32,6 +32,14 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Read app version metadata
+        id: meta
+        run: |
+          VERSION_NAME=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          VERSION_CODE=$(grep -E 'versionCode\s*=' app/build.gradle.kts | head -n1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
       - name: Decode release keystore (optional)
         id: keystore
         env:
@@ -42,6 +50,7 @@ jobs:
             echo "KEYSTORE_FILE=${{ runner.temp }}/release.keystore" >> "$GITHUB_ENV"
             echo "has_keystore=true" >> "$GITHUB_OUTPUT"
           else
+            echo "::warning::KEYSTORE_BASE64 not configured — building debug-signed APKs. Add the 4 signing secrets for seamless in-app updates."
             echo "has_keystore=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -55,7 +64,6 @@ jobs:
             gradle assembleGithubRelease assembleFdroidRelease -PgithubRepo=${{ github.repository }}
             echo "BUILD_VARIANT=release" >> "$GITHUB_ENV"
           else
-            # Build installable debug-signed APKs when no release keystore secrets are configured.
             gradle assembleGithubDebug assembleFdroidDebug -PgithubRepo=${{ github.repository }}
             echo "BUILD_VARIANT=debug" >> "$GITHUB_ENV"
           fi
@@ -79,11 +87,28 @@ jobs:
           cp app/build/outputs/apk/fdroid/${{ env.BUILD_VARIANT }}/*.apk "dist/arrdock-fdroid-${LABEL}.apk"
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
 
+      - name: Prepare release notes from Fastlane changelog
+        run: |
+          CHANGELOG_FILE="fastlane/metadata/android/en-US/changelogs/${{ steps.meta.outputs.version_code }}.txt"
+          {
+            echo "## What's New in ${{ env.RELEASE_TAG }}"
+            echo ""
+            if [ -f "$CHANGELOG_FILE" ]; then
+              cat "$CHANGELOG_FILE"
+              echo ""
+            fi
+            echo "### Checksums"
+            echo '```'
+            cat dist/SHA256SUMS.txt
+            echo '```'
+          } > /tmp/release_body.md
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           name: ${{ env.RELEASE_NAME }}
+          body_path: /tmp/release_body.md
           files: dist/*
           generate_release_notes: true
           make_latest: ${{ env.MAKE_LATEST }}

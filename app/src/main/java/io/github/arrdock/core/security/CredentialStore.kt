@@ -29,6 +29,9 @@ interface CredentialStore {
     fun setPollingIntervalSeconds(seconds: Int)
     fun exportJson(): String
     fun importJson(raw: String): Result<Int>
+    fun getLastProfileId(type: ServiceType): Int?
+    fun getLastRootFolder(type: ServiceType): String?
+    fun saveLastAddSelection(type: ServiceType, profileId: Int, rootFolderPath: String)
     fun clearAll()
 }
 
@@ -77,6 +80,21 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         payload.services.forEach { saveConfig(it) }
         setPollingIntervalSeconds(payload.pollingIntervalSeconds)
         payload.services.count { it.baseUrl.isNotBlank() }
+    }
+
+    override fun getLastProfileId(type: ServiceType): Int? {
+        val v = prefs.getInt("last_profile_${type.name.lowercase()}", -1)
+        return if (v >= 0) v else null
+    }
+
+    override fun getLastRootFolder(type: ServiceType): String? =
+        prefs.getString("last_folder_${type.name.lowercase()}", null)
+
+    override fun saveLastAddSelection(type: ServiceType, profileId: Int, rootFolderPath: String) {
+        prefs.edit()
+            .putInt("last_profile_${type.name.lowercase()}", profileId)
+            .putString("last_folder_${type.name.lowercase()}", rootFolderPath)
+            .apply()
     }
 
     override fun clearAll() {

@@ -1,6 +1,7 @@
 package io.github.arrdock.data.jellyfin
 
 import io.github.arrdock.core.model.JellyfinPulse
+import io.github.arrdock.core.model.JellyfinRecentItem
 import io.github.arrdock.core.model.JellyfinSessionInfo
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
@@ -95,15 +96,39 @@ class JellyfinRepository {
                 isPaused = s.playState?.isPaused == true
             )
         }
+        val latest = when (val res = get(config, "/Items/Latest?Limit=5&Fields=ProductionYear")) {
+            is ApiResult.Success -> runCatching {
+                json.decodeFromString<List<JellyfinLatestDto>>(res.data).map { item ->
+                    JellyfinRecentItem(
+                        name = buildString {
+                            if (!item.seriesName.isNullOrBlank()) append("${item.seriesName} — ")
+                            append(item.name.orEmpty())
+                        }.trim().ifBlank { "Untitled" },
+                        type = item.type.orEmpty().ifBlank { "Media" },
+                        year = item.productionYear
+                    )
+                }
+            }.getOrDefault(emptyList())
+            is ApiResult.Error -> emptyList()
+        }
         JellyfinPulse(
             activeStreams = activeSessions.size,
             movieCount = counts?.movieCount ?: 0,
             seriesCount = counts?.seriesCount ?: 0,
             episodeCount = counts?.episodeCount ?: 0,
             nowPlaying = activeSessions.map { it.title }.take(3),
-            sessions = activeSessions
+            sessions = activeSessions,
+            recentlyAdded = latest
         )
     }
+
+    @Serializable
+    private data class JellyfinLatestDto(
+        @SerialName("Name") val name: String? = null,
+        @SerialName("SeriesName") val seriesName: String? = null,
+        @SerialName("Type") val type: String? = null,
+        @SerialName("ProductionYear") val productionYear: Int? = null
+    )
 
     @Serializable
     private data class JellyfinInfoDto(

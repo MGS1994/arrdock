@@ -1,0 +1,10 @@
+ArrDock v1.2.0
+- Seamless silent background refresh (zero pull-to-refresh spinner pop-in or header flicker)
+- Redesigned live Transfer Bento tile matching the height and aesthetic of the Jellyfin tile
+- Smoothly animated progress bars for disk usage and download queue
+- Queue search-as-you-type, sorting (Name, Progress, Speed, ETA, Size, Ratio), and batch actions
+- Jellyfin Recently Added items inside the expanded Jellyfin Pulse sheet
+- Remember last used Quality Profile and Root Folder per service in Quick Add
+- Android Quick Settings tile for 1-tap qBittorrent Alt-Speed (Turtle Mode) toggle
+- SHA-256 verification before in-app APK install & NodeVigil-style changelog release notes
+- Prepared persistent release signing workflow for seamless future in-app updates

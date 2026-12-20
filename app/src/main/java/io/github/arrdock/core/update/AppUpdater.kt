@@ -15,6 +15,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.Request
 import java.io.File
+import java.security.MessageDigest
 
 data class UpdateInfo(
     val tagName: String,
@@ -22,6 +23,8 @@ data class UpdateInfo(
     val releaseNotes: String,
     val htmlUrl: String,
     val apkDownloadUrl: String?,
+    val apkFileName: String? = null,
+    val checksumsUrl: String? = null,
     val isNewer: Boolean
 )
 
@@ -58,6 +61,9 @@ class AppUpdater {
                     it.name.endsWith(".apk", ignoreCase = true) &&
                         (it.name.contains("github", ignoreCase = true) || !it.name.contains("fdroid", ignoreCase = true))
                 }
+                val checksumsAsset = dto.assets.firstOrNull {
+                    it.name.equals("SHA256SUMS.txt", ignoreCase = true)
+                }
                 ApiResult.Success(
                     UpdateInfo(
                         tagName = dto.tagName,
@@ -65,6 +71,8 @@ class AppUpdater {
                         releaseNotes = dto.body.orEmpty(),
                         htmlUrl = dto.htmlUrl,
                         apkDownloadUrl = apkAsset?.browserDownloadUrl,
+                        apkFileName = apkAsset?.name,
+                        checksumsUrl = checksumsAsset?.browserDownloadUrl,
                         isNewer = isVersionNewer(latestVersion, currentVersion)
                     )
                 )
@@ -77,6 +85,8 @@ class AppUpdater {
     suspend fun downloadAndInstallApk(
         context: Context,
         downloadUrl: String,
+        expectedFileName: String? = null,
+        checksumsUrl: String? = null,
         onProgress: (Float) -> Unit
     ): ApiResult<Unit> = withContext(Dispatchers.IO) {
         if (!BuildConfig.SELF_UPDATE_ENABLED) {
@@ -122,6 +132,17 @@ class AppUpdater {
                 }
             }
 
+            if (!checksumsUrl.isNullOrBlank() && !expectedFileName.isNullOrBlank()) {
+                val expectedHash = fetchExpectedSha256(checksumsUrl, expectedFileName)
+                if (expectedHash != null) {
+                    val actualHash = sha256Hex(targetFile)
+                    if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+                        targetFile.delete()
+                        return@withContext ApiResult.Error("APK SHA-256 checksum mismatch! Update aborted.")
+                    }
+                }
+            }
+
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -137,6 +158,32 @@ class AppUpdater {
         }.getOrElse {
             ApiResult.Error(it.message ?: "Failed to download/install update")
         }
+    }
+
+    private fun fetchExpectedSha256(checksumsUrl: String, fileName: String): String? = runCatching {
+        val req = Request.Builder().url(checksumsUrl).get().build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            val lines = resp.body?.string().orEmpty().lineSequence()
+            lines.firstOrNull { it.trim().endsWith(fileName) }
+                ?.trim()
+                ?.split(Regex("\\s+"))
+                ?.firstOrNull()
+                ?.takeIf { it.length == 64 }
+        }
+    }.getOrNull()
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n <= 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     internal fun isVersionNewer(candidate: String, current: String): Boolean {

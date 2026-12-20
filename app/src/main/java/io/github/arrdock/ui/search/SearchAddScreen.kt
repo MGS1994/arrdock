@@ -61,6 +61,8 @@ fun SearchAddScreen(
     statusMessage: String?,
     addProfiles: List<QualityProfile>,
     addFolders: List<RootFolder>,
+    preferredProfileId: Int? = null,
+    preferredFolder: String? = null,
     isLoadingAddOptions: Boolean,
     onSelectType: (ServiceType) -> Unit,
     onSearch: (String) -> Unit,
@@ -197,8 +199,18 @@ fun SearchAddScreen(
     }
 
     pendingItem?.let { item ->
-        var selectedProfileId by remember(addProfiles) { mutableStateOf(addProfiles.firstOrNull()?.id) }
-        var selectedFolder by remember(addFolders) { mutableStateOf(addFolders.firstOrNull()?.path) }
+        var selectedProfileId by remember(addProfiles, preferredProfileId) {
+            mutableStateOf(
+                addProfiles.firstOrNull { it.id == preferredProfileId }?.id
+                    ?: addProfiles.firstOrNull()?.id
+            )
+        }
+        var selectedFolder by remember(addFolders, preferredFolder) {
+            mutableStateOf(
+                addFolders.firstOrNull { it.path == preferredFolder }?.path
+                    ?: addFolders.firstOrNull()?.path
+            )
+        }
 
         ModalBottomSheet(
             onDismissRequest = { pendingItem = null },

@@ -61,7 +61,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val snapshot by vm.snapshot.collectAsState()
     val downHistory by vm.downHistory.collectAsState()
     val upHistory by vm.upHistory.collectAsState()
-    val isRefreshing by vm.isRefreshing.collectAsState()
+    val isManualRefreshing by vm.isManualRefreshing.collectAsState()
     val configs by vm.configs.collectAsState()
     val pollingSeconds by vm.pollingSeconds.collectAsState()
 
@@ -71,6 +71,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val searchStatus by vm.searchStatus.collectAsState()
     val addProfiles by vm.addProfiles.collectAsState()
     val addFolders by vm.addFolders.collectAsState()
+    val preferredProfileId by vm.preferredProfileId.collectAsState()
+    val preferredFolder by vm.preferredFolder.collectAsState()
     val isLoadingAddOptions by vm.isLoadingAddOptions.collectAsState()
 
     val testResult by vm.testResult.collectAsState()
@@ -115,8 +117,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 snapshot = snapshot,
                 downHistory = downHistory,
                 upHistory = upHistory,
-                isRefreshing = isRefreshing,
-                onRefresh = vm::refresh,
+                isManualRefreshing = isManualRefreshing,
+                onRefresh = vm::refreshManual,
                 onTogglePauseAll = vm::togglePauseAll,
                 onToggleAltSpeed = vm::toggleAltSpeed,
                 onToggleTorrentPause = vm::toggleTorrentPause,
@@ -129,8 +131,11 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
             )
             ArrDockTab.QUEUE -> QueueScreen(
                 torrents = snapshot.torrents,
-                isRefreshing = isRefreshing,
-                onRefresh = vm::refresh,
+                allPaused = snapshot.transfer.allPaused,
+                isManualRefreshing = isManualRefreshing,
+                onRefresh = vm::refreshManual,
+                onTogglePauseAll = vm::togglePauseAll,
+                onReannounceStalled = vm::reannounceStalled,
                 onTogglePause = vm::toggleTorrentPause,
                 onReannounce = vm::reannounceTorrent,
                 onDelete = vm::deleteTorrent,
@@ -143,6 +148,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 statusMessage = searchStatus,
                 addProfiles = addProfiles,
                 addFolders = addFolders,
+                preferredProfileId = preferredProfileId,
+                preferredFolder = preferredFolder,
                 isLoadingAddOptions = isLoadingAddOptions,
                 onSelectType = vm::selectSearchType,
                 onSearch = vm::searchMedia,
