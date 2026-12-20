@@ -72,6 +72,9 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val libraryStatus by vm.libraryStatus.collectAsState()
     val seasonEpisodes by vm.seasonEpisodes.collectAsState()
     val loadingSeasonKey by vm.loadingSeasonKey.collectAsState()
+    val releases by vm.releases.collectAsState()
+    val releasesTitle by vm.releasesTitle.collectAsState()
+    val isLoadingReleases by vm.isLoadingReleases.collectAsState()
 
     val searchType by vm.searchType.collectAsState()
     val searchResults by vm.searchResults.collectAsState()
@@ -130,6 +133,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onTogglePauseAll = vm::togglePauseAll,
                 onToggleAltSpeed = vm::toggleAltSpeed,
                 onToggleTorrentPause = vm::toggleTorrentPause,
+                onRemoveQueueWarning = vm::removeQueueWarning,
                 onOpenServiceSetup = { service ->
                     focusService = service
                     activeTab = ArrDockTab.SETTINGS
@@ -166,12 +170,19 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onLoadSeasonEpisodes = vm::loadSeasonEpisodes,
                 onToggleEpisodeMonitored = vm::toggleEpisodeMonitored,
                 onSearchEpisode = vm::searchEpisode,
+                onManualSearchEpisode = vm::loadEpisodeReleases,
                 onRefreshSeries = vm::refreshSeries,
                 onDeleteSeries = vm::deleteSeries,
                 onToggleMovieMonitored = vm::toggleMovieMonitored,
                 onSearchMovie = vm::searchMovie,
+                onManualSearchMovie = vm::loadMovieReleases,
                 onRefreshMovie = vm::refreshMovie,
                 onDeleteMovie = vm::deleteMovie,
+                releasesTitle = releasesTitle,
+                releases = releases,
+                isLoadingReleases = isLoadingReleases,
+                onGrabRelease = vm::grabRelease,
+                onDismissReleases = vm::clearReleases,
                 searchType = searchType,
                 searchResults = searchResults,
                 isSearching = isSearching,

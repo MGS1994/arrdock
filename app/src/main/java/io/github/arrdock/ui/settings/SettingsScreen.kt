@@ -397,6 +397,7 @@ private fun ServiceConfigDialog(
     onSave: (ServiceConfig) -> Unit
 ) {
     var baseUrl by remember { mutableStateOf(initial.baseUrl) }
+    var remoteBaseUrl by remember { mutableStateOf(initial.remoteBaseUrl) }
     var apiKey by remember { mutableStateOf(initial.apiKey) }
     var username by remember { mutableStateOf(initial.username) }
     var password by remember { mutableStateOf(initial.password) }
@@ -404,6 +405,7 @@ private fun ServiceConfigDialog(
 
     fun currentDraft() = initial.copy(
         baseUrl = baseUrl.trim(),
+        remoteBaseUrl = remoteBaseUrl.trim(),
         apiKey = apiKey.trim(),
         username = username.trim(),
         password = password,
@@ -420,7 +422,14 @@ private fun ServiceConfigDialog(
                 OutlinedTextField(
                     value = baseUrl,
                     onValueChange = { baseUrl = it },
-                    label = { Text("Base URL (e.g. http://192.168.1.10:${initial.type.defaultPort})") },
+                    label = { Text("Local URL (e.g. http://192.168.1.10:${initial.type.defaultPort})") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = remoteBaseUrl,
+                    onValueChange = { remoteBaseUrl = it },
+                    label = { Text("Remote / Fallback URL (optional)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )

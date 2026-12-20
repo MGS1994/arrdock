@@ -1,0 +1,5 @@
+ArrDock v1.4.0
+- Dual-URL Switching (Local LAN <-> Remote HTTPS/Tailscale) with automatic fallback when LAN is unreachable
+- Interactive / Manual Release Search with quality, size, seeders, and 1-tap Grab for Sonarr episodes & Radarr movies
+- 7-Day Upcoming Calendar card on the Cockpit combining Sonarr & Radarr releases
+- Remove & optional Blocklist controls for stuck Sonarr/Radarr queue warning items

@@ -1,11 +1,13 @@
 package io.github.arrdock.data.arr
 
 import io.github.arrdock.core.model.ArrQueueWarning
+import io.github.arrdock.core.model.CalendarEntry
 import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
+import io.github.arrdock.core.model.ReleaseCandidate
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeasonSummary
 import io.github.arrdock.core.model.SeriesEpisode
@@ -40,81 +42,68 @@ class ArrRepository(private val type: ServiceType) {
     private val json = NetworkFactory.json
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
-    private fun get(config: ServiceConfig, path: String): ApiResult<String> {
-        val start = System.currentTimeMillis()
-        return runCatching {
-            val url = "${config.normalizedBaseUrl()}$path"
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val request = Request.Builder()
-                .url(url)
+    private fun executeWithFallback(
+        config: ServiceConfig,
+        path: String,
+        buildRequest: (String) -> Request
+    ): ApiResult<String> {
+        val urls = config.candidateUrls()
+        if (urls.isEmpty()) return ApiResult.Error("${type.label} URL is empty")
+        var lastError: ApiResult.Error = ApiResult.Error("Network error")
+        for (base in urls) {
+            val start = System.currentTimeMillis()
+            val result = runCatching {
+                val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+                client.newCall(buildRequest("$base$path")).execute().use { resp ->
+                    val elapsed = System.currentTimeMillis() - start
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) ApiResult.Success(body, elapsed)
+                    else ApiResult.Error("${type.label} HTTP ${resp.code}: ${body.take(160)}", resp.code)
+                }
+            }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+            if (result is ApiResult.Success) return result
+            lastError = result as ApiResult.Error
+            // Don't retry auth errors (401/403) against fallback URL
+            if (lastError.code == 401 || lastError.code == 403) return lastError
+        }
+        return lastError
+    }
+
+    private fun get(config: ServiceConfig, path: String): ApiResult<String> =
+        executeWithFallback(config, path) { fullUrl ->
+            Request.Builder()
+                .url(fullUrl)
                 .addHeader("X-Api-Key", config.apiKey)
                 .get()
                 .build()
-            client.newCall(request).execute().use { resp ->
-                val elapsed = System.currentTimeMillis() - start
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
-                else ApiResult.Error("${type.label} HTTP ${resp.code}", resp.code)
-            }
-        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
-    }
+        }
 
-    private fun post(config: ServiceConfig, path: String, bodyJson: String): ApiResult<String> {
-        val start = System.currentTimeMillis()
-        return runCatching {
-            val url = "${config.normalizedBaseUrl()}$path"
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val request = Request.Builder()
-                .url(url)
+    private fun post(config: ServiceConfig, path: String, bodyJson: String): ApiResult<String> =
+        executeWithFallback(config, path) { fullUrl ->
+            Request.Builder()
+                .url(fullUrl)
                 .addHeader("X-Api-Key", config.apiKey)
                 .post(bodyJson.toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(request).execute().use { resp ->
-                val elapsed = System.currentTimeMillis() - start
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
-                else ApiResult.Error("${type.label} HTTP ${resp.code}: ${body.take(160)}", resp.code)
-            }
-        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
-    }
+        }
 
-    private fun put(config: ServiceConfig, path: String, bodyJson: String): ApiResult<String> {
-        val start = System.currentTimeMillis()
-        return runCatching {
-            val url = "${config.normalizedBaseUrl()}$path"
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val request = Request.Builder()
-                .url(url)
+    private fun put(config: ServiceConfig, path: String, bodyJson: String): ApiResult<String> =
+        executeWithFallback(config, path) { fullUrl ->
+            Request.Builder()
+                .url(fullUrl)
                 .addHeader("X-Api-Key", config.apiKey)
                 .put(bodyJson.toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(request).execute().use { resp ->
-                val elapsed = System.currentTimeMillis() - start
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
-                else ApiResult.Error("${type.label} HTTP ${resp.code}: ${body.take(160)}", resp.code)
-            }
-        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
-    }
+        }
 
-    private fun delete(config: ServiceConfig, path: String): ApiResult<String> {
-        val start = System.currentTimeMillis()
-        return runCatching {
-            val url = "${config.normalizedBaseUrl()}$path"
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val request = Request.Builder()
-                .url(url)
+    private fun delete(config: ServiceConfig, path: String): ApiResult<String> =
+        executeWithFallback(config, path) { fullUrl ->
+            Request.Builder()
+                .url(fullUrl)
                 .addHeader("X-Api-Key", config.apiKey)
                 .delete()
                 .build()
-            client.newCall(request).execute().use { resp ->
-                val elapsed = System.currentTimeMillis() - start
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
-                else ApiResult.Error("${type.label} HTTP ${resp.code}: ${body.take(160)}", resp.code)
-            }
-        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
-    }
+        }
 
     suspend fun ping(config: ServiceConfig): ServiceHealth = withContext(Dispatchers.IO) {
         if (!config.isConfigured) {
@@ -171,6 +160,7 @@ class ArrRepository(private val type: ServiceType) {
                 }.map { rec ->
                     val msg = rec.statusMessages.firstOrNull()?.messages?.firstOrNull()
                     ArrQueueWarning(
+                        id = rec.id,
                         source = type,
                         title = rec.title.ifBlank { "Unknown item" },
                         status = rec.status.orEmpty(),
@@ -469,6 +459,120 @@ class ArrRepository(private val type: ServiceType) {
         }
     }
 
+    suspend fun deleteQueueItem(
+        config: ServiceConfig,
+        queueId: Int,
+        removeFromClient: Boolean = true,
+        blocklist: Boolean = true
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        val path = "/api/v3/queue/$queueId?removeFromClient=$removeFromClient&blocklist=$blocklist"
+        when (val res = delete(config, path)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun getUpcomingCalendar(config: ServiceConfig, daysAhead: Int = 7): List<CalendarEntry> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext emptyList()
+            val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+            val now = java.util.Calendar.getInstance()
+            val start = fmt.format(now.time)
+            now.add(java.util.Calendar.DAY_OF_YEAR, daysAhead)
+            val end = fmt.format(now.time)
+            val extra = if (type == ServiceType.SONARR) "&includeSeries=true" else ""
+            when (val res = get(config, "/api/v3/calendar?start=$start&end=$end$extra")) {
+                is ApiResult.Success -> runCatching {
+                    val arr = json.parseToJsonElement(res.data).jsonArray
+                    arr.take(12).mapNotNull { el ->
+                        val obj = el.jsonObject
+                        if (type == ServiceType.SONARR) {
+                            val epTitle = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val sNum = obj["seasonNumber"]?.jsonPrimitive?.contentOrNull ?: "0"
+                            val eNum = obj["episodeNumber"]?.jsonPrimitive?.contentOrNull?.padStart(2, '0') ?: "00"
+                            val air = obj["airDate"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val hasFile = obj["hasFile"]?.jsonPrimitive?.booleanOrNull == true
+                            val seriesTitle = obj["series"]?.jsonObject?.get("title")?.jsonPrimitive?.contentOrNull ?: "Series"
+                            CalendarEntry(
+                                source = type,
+                                title = seriesTitle,
+                                subtitle = "S${sNum}E${eNum} • $epTitle",
+                                date = air,
+                                hasFile = hasFile
+                            )
+                        } else {
+                            val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                            val date = obj["digitalRelease"]?.jsonPrimitive?.contentOrNull
+                                ?: obj["inCinemas"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val hasFile = obj["hasFile"]?.jsonPrimitive?.booleanOrNull == true
+                            CalendarEntry(
+                                source = type,
+                                title = title,
+                                subtitle = if (hasFile) "Downloaded" else "Upcoming movie",
+                                date = date.take(10),
+                                hasFile = hasFile
+                            )
+                        }
+                    }
+                }.getOrDefault(emptyList())
+                is ApiResult.Error -> emptyList()
+            }
+        }
+
+    suspend fun getReleases(config: ServiceConfig, episodeId: Int? = null, movieId: Int? = null): ApiResult<List<ReleaseCandidate>> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
+            val query = when {
+                episodeId != null -> "episodeId=$episodeId"
+                movieId != null -> "movieId=$movieId"
+                else -> return@withContext ApiResult.Error("Missing episodeId or movieId")
+            }
+            when (val res = get(config, "/api/v3/release?$query")) {
+                is ApiResult.Success -> runCatching {
+                    val arr = json.parseToJsonElement(res.data).jsonArray
+                    val items = arr.take(30).mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val guid = obj["guid"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val indexerId = obj["indexerId"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return@mapNotNull null
+                        val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: guid
+                        val quality = obj["quality"]?.jsonObject
+                            ?.get("quality")?.jsonObject
+                            ?.get("name")?.jsonPrimitive?.contentOrNull ?: "Unknown"
+                        val indexer = obj["indexer"]?.jsonPrimitive?.contentOrNull ?: "Indexer"
+                        val size = obj["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                        val seeders = obj["seeders"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                        val leechers = obj["leechers"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                        val rejected = obj["rejected"]?.jsonPrimitive?.booleanOrNull == true
+                        ReleaseCandidate(
+                            guid = guid,
+                            indexerId = indexerId,
+                            title = title,
+                            quality = quality,
+                            indexer = indexer,
+                            sizeBytes = size,
+                            seeders = seeders,
+                            leechers = leechers,
+                            rejected = rejected
+                        )
+                    }.sortedWith(compareBy<ReleaseCandidate> { it.rejected }.thenByDescending { it.seeders ?: 0 })
+                    ApiResult.Success(items, res.latencyMs)
+                }.getOrElse { ApiResult.Error("Failed to parse releases") }
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun grabRelease(config: ServiceConfig, candidate: ReleaseCandidate): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = buildJsonObject {
+                put("guid", candidate.guid)
+                put("indexerId", candidate.indexerId)
+            }
+            when (val res = post(config, "/api/v3/release", payload.toString())) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
     private suspend fun postCommand(config: ServiceConfig, payload: JsonObject): ApiResult<Unit> =
         withContext(Dispatchers.IO) {
             when (val res = post(config, "/api/v3/command", payload.toString())) {
@@ -586,6 +690,7 @@ class ArrRepository(private val type: ServiceType) {
 
     @Serializable
     private data class ArrQueueRecordDto(
+        val id: Int = 0,
         val title: String = "",
         val status: String? = null,
         val trackedDownloadStatus: String? = null,

@@ -18,25 +18,34 @@ class JellyfinRepository {
     private val json = NetworkFactory.json
 
     private fun get(config: ServiceConfig, path: String): ApiResult<String> {
-        val start = System.currentTimeMillis()
-        return runCatching {
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val request = Request.Builder()
-                .url("${config.normalizedBaseUrl()}$path")
-                .addHeader(
-                    "Authorization",
-                    "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.0.0\", Token=\"${config.apiKey}\""
-                )
-                .addHeader("X-Emby-Token", config.apiKey)
-                .get()
-                .build()
-            client.newCall(request).execute().use { resp ->
-                val elapsed = System.currentTimeMillis() - start
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
-                else ApiResult.Error("Jellyfin HTTP ${resp.code}", resp.code)
-            }
-        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+        val urls = config.candidateUrls()
+        if (urls.isEmpty()) return ApiResult.Error("Jellyfin URL is empty")
+        var lastError: ApiResult.Error = ApiResult.Error("Network error")
+        for (base in urls) {
+            val start = System.currentTimeMillis()
+            val result = runCatching {
+                val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+                val request = Request.Builder()
+                    .url("$base$path")
+                    .addHeader(
+                        "Authorization",
+                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.4.0\", Token=\"${config.apiKey}\""
+                    )
+                    .addHeader("X-Emby-Token", config.apiKey)
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    val elapsed = System.currentTimeMillis() - start
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) ApiResult.Success(body, elapsed)
+                    else ApiResult.Error("Jellyfin HTTP ${resp.code}", resp.code)
+                }
+            }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+            if (result is ApiResult.Success) return result
+            lastError = result as ApiResult.Error
+            if (lastError.code == 401 || lastError.code == 403) return lastError
+        }
+        return lastError
     }
 
     suspend fun ping(config: ServiceConfig): ServiceHealth = withContext(Dispatchers.IO) {

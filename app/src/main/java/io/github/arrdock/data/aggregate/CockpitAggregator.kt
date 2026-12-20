@@ -1,6 +1,7 @@
 package io.github.arrdock.data.aggregate
 
 import io.github.arrdock.core.model.ArrQueueWarning
+import io.github.arrdock.core.model.CalendarEntry
 import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.JellyfinPulse
 import io.github.arrdock.core.model.ServiceHealth
@@ -22,6 +23,7 @@ data class CockpitSnapshot(
     val torrents: List<TorrentItem> = emptyList(),
     val transfer: TransferSummary = TransferSummary(),
     val queueWarnings: List<ArrQueueWarning> = emptyList(),
+    val calendar: List<CalendarEntry> = emptyList(),
     val jellyfinPulse: JellyfinPulse = JellyfinPulse(),
     val lastUpdatedMs: Long = 0L
 )
@@ -50,6 +52,9 @@ class CockpitAggregator(
         val sonarrWarningsDef = async { sonarr.getQueueWarnings(sonarrCfg) }
         val radarrWarningsDef = async { radarr.getQueueWarnings(radarrCfg) }
 
+        val sonarrCalendarDef = async { sonarr.getUpcomingCalendar(sonarrCfg, 7) }
+        val radarrCalendarDef = async { radarr.getUpcomingCalendar(radarrCfg, 7) }
+
         val torrentsDef = async { qbittorrent.getTorrents(qbitCfg) }
         val jfPulseDef = async { jellyfin.getPulse(jfCfg) }
 
@@ -74,6 +79,9 @@ class CockpitAggregator(
             torrents = torrents,
             transfer = transfer,
             queueWarnings = sonarrWarningsDef.await() + radarrWarningsDef.await(),
+            calendar = (sonarrCalendarDef.await() + radarrCalendarDef.await())
+                .sortedBy { it.date }
+                .take(8),
             jellyfinPulse = jfPulseDef.await(),
             lastUpdatedMs = System.currentTimeMillis()
         )

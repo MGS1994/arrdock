@@ -5,10 +5,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.arrdock.ArrDockApp
 import io.github.arrdock.core.media.PosterLoader
+import io.github.arrdock.core.model.ArrQueueWarning
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
+import io.github.arrdock.core.model.ReleaseCandidate
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.ServiceConfig
@@ -50,6 +52,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _loadingSeasonKey = MutableStateFlow<String?>(null)
     val loadingSeasonKey: StateFlow<String?> = _loadingSeasonKey.asStateFlow()
+
+    // Interactive release search / manual grab state
+    private val _releases = MutableStateFlow<List<ReleaseCandidate>>(emptyList())
+    val releases: StateFlow<List<ReleaseCandidate>> = _releases.asStateFlow()
+
+    private val _isLoadingReleases = MutableStateFlow(false)
+    val isLoadingReleases: StateFlow<Boolean> = _isLoadingReleases.asStateFlow()
+
+    private val _releasesTitle = MutableStateFlow<String?>(null)
+    val releasesTitle: StateFlow<String?> = _releasesTitle.asStateFlow()
+
+    private var releasesSource: ServiceType = ServiceType.SONARR
 
     private val _snapshot = MutableStateFlow(CockpitSnapshot())
     val snapshot: StateFlow<CockpitSnapshot> = _snapshot.asStateFlow()
@@ -165,6 +179,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             container.qbitRepository.toggleAltSpeed(cfg)
             refresh(manual = false)
         }
+    }
+
+    fun removeQueueWarning(warn: ArrQueueWarning) {
+        if (warn.id <= 0) return
+        viewModelScope.launch {
+            val repo = if (warn.source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(warn.source)
+            repo.deleteQueueItem(cfg, warn.id, removeFromClient = true, blocklist = true)
+            refresh(manual = false)
+        }
+    }
+
+    fun loadEpisodeReleases(episode: SeriesEpisode) {
+        releasesSource = ServiceType.SONARR
+        _releasesTitle.value = "S${episode.seasonNumber}E${episode.episodeNumber} • ${episode.title}"
+        _releases.value = emptyList()
+        viewModelScope.launch {
+            _isLoadingReleases.value = true
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.getReleases(cfg, episodeId = episode.id)) {
+                is ApiResult.Success -> _releases.value = res.data
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+            _isLoadingReleases.value = false
+        }
+    }
+
+    fun loadMovieReleases(movie: LibraryMovie) {
+        releasesSource = ServiceType.RADARR
+        _releasesTitle.value = movie.title
+        _releases.value = emptyList()
+        viewModelScope.launch {
+            _isLoadingReleases.value = true
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            when (val res = container.radarrRepository.getReleases(cfg, movieId = movie.id)) {
+                is ApiResult.Success -> _releases.value = res.data
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+            _isLoadingReleases.value = false
+        }
+    }
+
+    fun grabRelease(candidate: ReleaseCandidate) {
+        viewModelScope.launch {
+            val repo = if (releasesSource == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(releasesSource)
+            when (val res = repo.grabRelease(cfg, candidate)) {
+                is ApiResult.Success -> {
+                    _libraryStatus.value = "Grabbed: ${candidate.quality} (${candidate.indexer})"
+                    clearReleases()
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun clearReleases() {
+        _releasesTitle.value = null
+        _releases.value = emptyList()
     }
 
     fun toggleTorrentPause(item: TorrentItem) {

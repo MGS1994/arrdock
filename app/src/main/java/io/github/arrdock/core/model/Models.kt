@@ -14,6 +14,7 @@ enum class ServiceType(val label: String, val defaultPort: Int) {
 data class ServiceConfig(
     val type: ServiceType,
     val baseUrl: String = "",
+    val remoteBaseUrl: String = "",
     val apiKey: String = "",
     val username: String = "",
     val password: String = "",
@@ -21,13 +22,13 @@ data class ServiceConfig(
     val allowSelfSignedTls: Boolean = false
 ) {
     val isConfigured: Boolean
-        get() = enabled && baseUrl.isNotBlank() && when (type) {
-            ServiceType.QBITTORRENT -> username.isNotBlank() || password.isNotBlank() || baseUrl.isNotBlank()
+        get() = enabled && (baseUrl.isNotBlank() || remoteBaseUrl.isNotBlank()) && when (type) {
+            ServiceType.QBITTORRENT -> true
             else -> apiKey.isNotBlank()
         }
 
-    fun normalizedBaseUrl(): String {
-        val trimmed = baseUrl.trim().trimEnd('/')
+    private fun normalize(raw: String): String {
+        val trimmed = raw.trim().trimEnd('/')
         if (trimmed.isBlank()) return ""
         return if (trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true)
@@ -37,6 +38,14 @@ data class ServiceConfig(
             "http://$trimmed"
         }
     }
+
+    fun normalizedBaseUrl(): String = normalize(baseUrl).ifBlank { normalize(remoteBaseUrl) }
+
+    fun normalizedRemoteUrl(): String = normalize(remoteBaseUrl)
+
+    fun candidateUrls(): List<String> = listOf(normalize(baseUrl), normalize(remoteBaseUrl))
+        .filter { it.isNotBlank() }
+        .distinct()
 }
 
 data class ServiceHealth(
@@ -109,11 +118,32 @@ data class TransferSummary(
 )
 
 data class ArrQueueWarning(
+    val id: Int = 0,
     val source: ServiceType,
     val title: String,
     val status: String,
     val trackedStatus: String,
     val message: String?
+)
+
+data class CalendarEntry(
+    val source: ServiceType,
+    val title: String,
+    val subtitle: String,
+    val date: String,
+    val hasFile: Boolean
+)
+
+data class ReleaseCandidate(
+    val guid: String,
+    val indexerId: Int,
+    val title: String,
+    val quality: String,
+    val indexer: String,
+    val sizeBytes: Long,
+    val seeders: Int?,
+    val leechers: Int?,
+    val rejected: Boolean
 )
 
 data class JellyfinSessionInfo(

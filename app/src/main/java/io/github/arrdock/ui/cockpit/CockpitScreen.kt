@@ -19,6 +19,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -54,6 +56,7 @@ import io.github.arrdock.core.design.ServiceStatusPill
 import io.github.arrdock.core.design.SpeedSparkline
 import io.github.arrdock.core.design.StatusDot
 import io.github.arrdock.core.design.TabularText
+import io.github.arrdock.core.model.ArrQueueWarning
 import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.DiskWarningLevel
 import io.github.arrdock.core.model.Formatters
@@ -73,6 +76,7 @@ fun CockpitScreen(
     onTogglePauseAll: () -> Unit,
     onToggleAltSpeed: () -> Unit,
     onToggleTorrentPause: (TorrentItem) -> Unit,
+    onRemoveQueueWarning: (ArrQueueWarning) -> Unit = {},
     onOpenServiceSetup: (ServiceType) -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
@@ -417,7 +421,7 @@ fun CockpitScreen(
                 }
             }
 
-            // *arr Queue Warnings
+            // *arr Queue Warnings (with 1-tap remove + blocklist)
             if (snapshot.queueWarnings.isNotEmpty()) {
                 item {
                     BentoCard(
@@ -439,24 +443,113 @@ fun CockpitScreen(
                             )
                         }
                         Spacer(Modifier.height(8.dp))
-                        snapshot.queueWarnings.take(3).forEach { warn ->
-                            Text(
-                                text = "${warn.source.label}: ${warn.title}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ObsidianTokens.TextPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (!warn.message.isNullOrBlank()) {
-                                Text(
-                                    text = warn.message,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = ObsidianTokens.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                        snapshot.queueWarnings.take(4).forEach { warn ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${warn.source.label}: ${warn.title}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ObsidianTokens.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!warn.message.isNullOrBlank()) {
+                                        Text(
+                                            text = warn.message,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (warn.id > 0) {
+                                    IconButton(
+                                        onClick = { onRemoveQueueWarning(warn) },
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "Remove & Blocklist",
+                                            tint = ObsidianTokens.Rose,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
                             }
                             Spacer(Modifier.height(4.dp))
+                        }
+                    }
+                }
+            }
+
+            // 7-Day Upcoming Calendar Card
+            if (snapshot.calendar.isNotEmpty()) {
+                item {
+                    BentoCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = ObsidianTokens.Cyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "UPCOMING (7 DAYS)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ObsidianTokens.Cyan
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        snapshot.calendar.forEachIndexed { idx, entry ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    StatusDot(
+                                        color = when {
+                                            entry.hasFile -> ObsidianTokens.Emerald
+                                            entry.source == ServiceType.SONARR -> ObsidianTokens.Cyan
+                                            else -> ObsidianTokens.Violet
+                                        },
+                                        size = 6.dp
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ObsidianTokens.TextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = entry.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.TextMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                TabularText(
+                                    text = entry.date,
+                                    style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary)
+                                )
+                            }
+                            if (idx < snapshot.calendar.lastIndex) {
+                                Spacer(Modifier.height(6.dp))
+                            }
                         }
                     }
                 }

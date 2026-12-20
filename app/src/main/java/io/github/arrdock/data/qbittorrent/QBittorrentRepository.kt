@@ -54,20 +54,29 @@ class QBittorrentRepository {
     }
 
     private fun rawGet(config: ServiceConfig, path: String): ApiResult<String> {
-        val start = System.currentTimeMillis()
-        return runCatching {
-            val client = NetworkFactory.createClient(config.allowSelfSignedTls)
-            val request = Request.Builder()
-                .url("${config.normalizedBaseUrl()}$path")
-                .get()
-                .build()
-            client.newCall(request).execute().use { resp ->
-                val elapsed = System.currentTimeMillis() - start
-                val body = resp.body?.string().orEmpty()
-                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
-                else ApiResult.Error("qBittorrent HTTP ${resp.code}", resp.code)
-            }
-        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+        val urls = config.candidateUrls()
+        if (urls.isEmpty()) return ApiResult.Error("qBittorrent URL is empty")
+        var lastError: ApiResult.Error = ApiResult.Error("Network error")
+        for (base in urls) {
+            val start = System.currentTimeMillis()
+            val result = runCatching {
+                val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+                val request = Request.Builder()
+                    .url("$base$path")
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { resp ->
+                    val elapsed = System.currentTimeMillis() - start
+                    val body = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) ApiResult.Success(body, elapsed)
+                    else ApiResult.Error("qBittorrent HTTP ${resp.code}", resp.code)
+                }
+            }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+            if (result is ApiResult.Success) return result
+            lastError = result as ApiResult.Error
+            if (lastError.code == 403) return lastError
+        }
+        return lastError
     }
 
     private fun postForm(config: ServiceConfig, path: String, fields: Map<String, String>): ApiResult<String> {

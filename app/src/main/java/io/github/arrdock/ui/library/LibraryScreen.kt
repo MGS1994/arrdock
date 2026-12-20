@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
@@ -76,6 +77,7 @@ import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
+import io.github.arrdock.core.model.ReleaseCandidate
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.ServiceConfig
@@ -128,12 +130,19 @@ fun LibraryScreen(
     onLoadSeasonEpisodes: (Int, Int) -> Unit = { _, _ -> },
     onToggleEpisodeMonitored: (Int, SeriesEpisode) -> Unit = { _, _ -> },
     onSearchEpisode: (SeriesEpisode) -> Unit = {},
+    onManualSearchEpisode: (SeriesEpisode) -> Unit = {},
     onRefreshSeries: (LibrarySeries) -> Unit,
     onDeleteSeries: (LibrarySeries, Boolean, Boolean) -> Unit,
     onToggleMovieMonitored: (LibraryMovie) -> Unit,
     onSearchMovie: (LibraryMovie) -> Unit,
+    onManualSearchMovie: (LibraryMovie) -> Unit = {},
     onRefreshMovie: (LibraryMovie) -> Unit,
     onDeleteMovie: (LibraryMovie, Boolean, Boolean) -> Unit,
+    releasesTitle: String? = null,
+    releases: List<ReleaseCandidate> = emptyList(),
+    isLoadingReleases: Boolean = false,
+    onGrabRelease: (ReleaseCandidate) -> Unit = {},
+    onDismissReleases: () -> Unit = {},
     // Add tab pass-through
     searchType: ServiceType,
     searchResults: List<MediaSearchResult>,
@@ -467,6 +476,7 @@ fun LibraryScreen(
             onLoadSeasonEpisodes = { seasonNum -> onLoadSeasonEpisodes(series.id, seasonNum) },
             onToggleEpisodeMonitored = { ep -> onToggleEpisodeMonitored(series.id, ep) },
             onSearchEpisode = onSearchEpisode,
+            onManualSearchEpisode = onManualSearchEpisode,
             onRefresh = { onRefreshSeries(series) },
             onDelete = { deleteFiles, addExclusion ->
                 onDeleteSeries(series, deleteFiles, addExclusion)
@@ -484,11 +494,22 @@ fun LibraryScreen(
             onDismiss = { selectedMovie = null },
             onToggleMonitored = { onToggleMovieMonitored(movie) },
             onSearch = { onSearchMovie(movie) },
+            onManualSearch = { onManualSearchMovie(movie) },
             onRefresh = { onRefreshMovie(movie) },
             onDelete = { deleteFiles, addExclusion ->
                 onDeleteMovie(movie, deleteFiles, addExclusion)
                 selectedMovie = null
             }
+        )
+    }
+
+    if (releasesTitle != null) {
+        ReleasesSheet(
+            title = releasesTitle,
+            releases = releases,
+            isLoading = isLoadingReleases,
+            onGrab = onGrabRelease,
+            onDismiss = onDismissReleases
         )
     }
 }
@@ -765,6 +786,7 @@ private fun SeriesDetailsSheet(
     onLoadSeasonEpisodes: (Int) -> Unit,
     onToggleEpisodeMonitored: (SeriesEpisode) -> Unit,
     onSearchEpisode: (SeriesEpisode) -> Unit,
+    onManualSearchEpisode: (SeriesEpisode) -> Unit,
     onRefresh: () -> Unit,
     onDelete: (Boolean, Boolean) -> Unit
 ) {
@@ -977,8 +999,19 @@ private fun SeriesDetailsSheet(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Search,
-                                                    contentDescription = "Search episode",
+                                                    contentDescription = "Auto search episode",
                                                     tint = ObsidianTokens.Cyan,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onManualSearchEpisode(ep) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Download,
+                                                    contentDescription = "Manual release search",
+                                                    tint = ObsidianTokens.Emerald,
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                             }
@@ -1017,6 +1050,7 @@ private fun MovieDetailsSheet(
     onDismiss: () -> Unit,
     onToggleMonitored: () -> Unit,
     onSearch: () -> Unit,
+    onManualSearch: () -> Unit,
     onRefresh: () -> Unit,
     onDelete: (Boolean, Boolean) -> Unit
 ) {
@@ -1062,14 +1096,8 @@ private fun MovieDetailsSheet(
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DetailActionPill("Search", Icons.Rounded.Search, ObsidianTokens.Cyan, Modifier.weight(1f), onSearch)
-                DetailActionPill("Refresh", Icons.Rounded.Refresh, ObsidianTokens.Emerald, Modifier.weight(1f), onRefresh)
-                DetailActionPill(
-                    if (movie.monitored) "Monitored" else "Paused",
-                    if (movie.monitored) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                    if (movie.monitored) ObsidianTokens.Violet else ObsidianTokens.TextMuted,
-                    Modifier.weight(1f),
-                    onToggleMonitored
-                )
+                DetailActionPill("Releases", Icons.Rounded.Download, ObsidianTokens.Emerald, Modifier.weight(1f), onManualSearch)
+                DetailActionPill("Refresh", Icons.Rounded.Refresh, ObsidianTokens.Cyan, Modifier.weight(1f), onRefresh)
                 DetailActionPill("Delete", Icons.Rounded.Delete, ObsidianTokens.Rose, Modifier.weight(1f)) {
                     confirmDelete = true
                 }
@@ -1187,4 +1215,97 @@ private fun SafeDeleteDialog(
             }
         }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReleasesSheet(
+    title: String,
+    releases: List<ReleaseCandidate>,
+    isLoading: Boolean,
+    onGrab: (ReleaseCandidate) -> Unit,
+    onDismiss: () -> Unit
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("Interactive Search", style = MaterialTheme.typography.headlineSmall, color = ObsidianTokens.TextPrimary)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianTokens.Cyan,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (isLoading) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = ObsidianTokens.Cyan)
+                }
+            } else if (releases.isEmpty()) {
+                BentoCard {
+                    Text(
+                        "No releases returned by indexers.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianTokens.TextMuted
+                    )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth().height(360.dp)
+                ) {
+                    items(releases, key = { "${it.indexerId}_${it.guid}" }) { rel ->
+                        BentoCard(contentPadding = 10.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = rel.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (rel.rejected) ObsidianTokens.TextMuted else ObsidianTokens.TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    TabularText(
+                                        text = "${rel.quality} • ${Formatters.bytes(rel.sizeBytes)} • ${rel.indexer}" +
+                                            if (rel.seeders != null) " • ${rel.seeders} S" else "",
+                                        style = TextStyle(
+                                            fontSize = 10.sp,
+                                            color = if (rel.rejected) ObsidianTokens.Amber else ObsidianTokens.Emerald
+                                        )
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    onClick = { onGrab(rel) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = ObsidianTokens.CyanDim,
+                                    border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "Grab",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ObsidianTokens.Cyan,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
