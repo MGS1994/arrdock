@@ -1,0 +1,10 @@
+ArrDock is a fast, lightweight, open-source Android cockpit for self-hosters combining Sonarr, Radarr, qBittorrent, and Jellyfin into one Obsidian Bento dashboard.
+
+Features:
+- Live download queue with progress, speeds, ETA, and 1-tap pause/resume
+- qBittorrent alt-speed (turtle mode) and global pause/resume controls
+- Quick search and add for movies (Radarr) and series (Sonarr)
+- Disk space warnings across Sonarr and Radarr root drives
+- Jellyfin active streams and library pulse tile
+- Zero telemetry, zero trackers, local EncryptedSharedPreferences credential vault
+- MIT licensed and F-Droid ready

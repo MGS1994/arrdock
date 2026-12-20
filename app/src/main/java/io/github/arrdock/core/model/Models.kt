@@ -1,0 +1,165 @@
+package io.github.arrdock.core.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class ServiceType(val label: String, val defaultPort: Int) {
+    SONARR("Sonarr", 8989),
+    RADARR("Radarr", 7878),
+    QBITTORRENT("qBittorrent", 8080),
+    JELLYFIN("Jellyfin", 8096)
+}
+
+@Serializable
+data class ServiceConfig(
+    val type: ServiceType,
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    val username: String = "",
+    val password: String = "",
+    val enabled: Boolean = true,
+    val allowSelfSignedTls: Boolean = false
+) {
+    val isConfigured: Boolean
+        get() = enabled && baseUrl.isNotBlank() && when (type) {
+            ServiceType.QBITTORRENT -> username.isNotBlank() || password.isNotBlank() || baseUrl.isNotBlank()
+            else -> apiKey.isNotBlank()
+        }
+
+    fun normalizedBaseUrl(): String = baseUrl.trim().trimEnd('/')
+}
+
+data class ServiceHealth(
+    val type: ServiceType,
+    val configured: Boolean,
+    val online: Boolean,
+    val latencyMs: Long? = null,
+    val version: String? = null,
+    val error: String? = null
+)
+
+data class DiskInfo(
+    val source: ServiceType,
+    val path: String,
+    val label: String,
+    val freeBytes: Long,
+    val totalBytes: Long
+) {
+    val usedFraction: Float
+        get() = if (totalBytes > 0L) ((totalBytes - freeBytes).toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val freeFraction: Float
+        get() = (1f - usedFraction).coerceIn(0f, 1f)
+
+    val warningLevel: DiskWarningLevel
+        get() = when {
+            freeFraction < 0.05f -> DiskWarningLevel.CRITICAL
+            freeFraction < 0.15f -> DiskWarningLevel.LOW
+            else -> DiskWarningLevel.OK
+        }
+}
+
+enum class DiskWarningLevel { OK, LOW, CRITICAL }
+
+data class TorrentItem(
+    val hash: String,
+    val name: String,
+    val state: String,
+    val progress: Float,
+    val dlSpeed: Long,
+    val ulSpeed: Long,
+    val etaSeconds: Long,
+    val sizeBytes: Long,
+    val ratio: Double,
+    val seeds: Int,
+    val leechers: Int
+) {
+    val isPaused: Boolean
+        get() = state.contains("paused", ignoreCase = true) || state.contains("stopped", ignoreCase = true)
+
+    val isDownloading: Boolean
+        get() = state in setOf("downloading", "metaDL", "stalledDL", "queuedDL", "checkingDL", "allocating", "forcedDL")
+
+    val isStalled: Boolean
+        get() = state.contains("stalled", ignoreCase = true) || state.equals("error", ignoreCase = true) || state.equals("missingFiles", ignoreCase = true)
+
+    val isSeeding: Boolean
+        get() = state in setOf("uploading", "stalledUP", "queuedUP", "forcedUP", "checkingUP")
+}
+
+data class TransferSummary(
+    val dlSpeedBytesPerSec: Long = 0L,
+    val ulSpeedBytesPerSec: Long = 0L,
+    val altSpeedEnabled: Boolean = false,
+    val activeDownloading: Int = 0,
+    val activeSeeding: Int = 0,
+    val pausedCount: Int = 0,
+    val stalledCount: Int = 0,
+    val allPaused: Boolean = false
+)
+
+data class ArrQueueWarning(
+    val source: ServiceType,
+    val title: String,
+    val status: String,
+    val trackedStatus: String,
+    val message: String?
+)
+
+data class JellyfinPulse(
+    val activeStreams: Int = 0,
+    val movieCount: Int = 0,
+    val seriesCount: Int = 0,
+    val episodeCount: Int = 0,
+    val nowPlaying: List<String> = emptyList()
+)
+
+data class MediaSearchResult(
+    val type: ServiceType, // SONARR or RADARR
+    val externalId: Int, // tvdbId for Sonarr, tmdbId for Radarr
+    val title: String,
+    val year: Int?,
+    val overview: String?,
+    val status: String?,
+    val alreadyAdded: Boolean
+)
+
+data class QualityProfile(
+    val id: Int,
+    val name: String
+)
+
+data class RootFolder(
+    val path: String,
+    val freeSpaceBytes: Long
+)
+
+object Formatters {
+    fun bytes(value: Long): String {
+        if (value <= 0L) return "0 B"
+        val units = arrayOf("B", "KB", "MB", "GB", "TB", "PB")
+        var v = value.toDouble()
+        var idx = 0
+        while (v >= 1024.0 && idx < units.lastIndex) {
+            v /= 1024.0
+            idx++
+        }
+        return if (idx <= 1) String.format("%.0f %s", v, units[idx])
+        else String.format("%.1f %s", v, units[idx])
+    }
+
+    fun speed(bytesPerSec: Long): String = "${bytes(bytesPerSec)}/s"
+
+    fun eta(seconds: Long): String {
+        if (seconds < 0L || seconds >= 8_640_000L) return "∞"
+        if (seconds == 0L) return "Done"
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return when {
+            h > 0 -> "${h}h ${m}m"
+            m > 0 -> "${m}m ${s}s"
+            else -> "${s}s"
+        }
+    }
+}

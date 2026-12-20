@@ -1,0 +1,230 @@
+package io.github.arrdock.data.qbittorrent
+
+import io.github.arrdock.core.model.ServiceConfig
+import io.github.arrdock.core.model.ServiceHealth
+import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.model.TorrentItem
+import io.github.arrdock.core.model.TransferSummary
+import io.github.arrdock.core.network.ApiResult
+import io.github.arrdock.core.network.NetworkFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import okhttp3.FormBody
+import okhttp3.Request
+
+class QBittorrentRepository {
+    private val json = NetworkFactory.json
+
+    private fun login(config: ServiceConfig): ApiResult<Unit> {
+        val url = "${config.normalizedBaseUrl()}/api/v2/auth/login"
+        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+        val body = FormBody.Builder()
+            .add("username", config.username)
+            .add("password", config.password)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("Referer", config.normalizedBaseUrl())
+            .post(body)
+            .build()
+        return runCatching {
+            client.newCall(request).execute().use { resp ->
+                val text = resp.body?.string().orEmpty()
+                if (resp.isSuccessful && !text.contains("Fails", ignoreCase = true)) {
+                    ApiResult.Success(Unit)
+                } else {
+                    ApiResult.Error("qBittorrent auth failed (${resp.code})", resp.code)
+                }
+            }
+        }.getOrElse { ApiResult.Error(it.message ?: "Login error") }
+    }
+
+    private fun getWithAuth(config: ServiceConfig, path: String): ApiResult<String> {
+        val first = rawGet(config, path)
+        if (first is ApiResult.Error && first.code == 403 && config.username.isNotBlank()) {
+            val auth = login(config)
+            if (auth is ApiResult.Success) {
+                return rawGet(config, path)
+            }
+            return ApiResult.Error((auth as ApiResult.Error).message, auth.code)
+        }
+        return first
+    }
+
+    private fun rawGet(config: ServiceConfig, path: String): ApiResult<String> {
+        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+        val request = Request.Builder()
+            .url("${config.normalizedBaseUrl()}$path")
+            .get()
+            .build()
+        val start = System.currentTimeMillis()
+        return runCatching {
+            client.newCall(request).execute().use { resp ->
+                val elapsed = System.currentTimeMillis() - start
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) ApiResult.Success(body, elapsed)
+                else ApiResult.Error("qBittorrent HTTP ${resp.code}", resp.code)
+            }
+        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+    }
+
+    private fun postForm(config: ServiceConfig, path: String, fields: Map<String, String>): ApiResult<String> {
+        val client = NetworkFactory.createClient(config.allowSelfSignedTls)
+        val form = FormBody.Builder().apply {
+            fields.forEach { (k, v) -> add(k, v) }
+        }.build()
+        val request = Request.Builder()
+            .url("${config.normalizedBaseUrl()}$path")
+            .addHeader("Referer", config.normalizedBaseUrl())
+            .post(form)
+            .build()
+        fun executeOnce(): ApiResult<String> = runCatching {
+            client.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) ApiResult.Success(body)
+                else ApiResult.Error("qBittorrent HTTP ${resp.code}", resp.code)
+            }
+        }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+
+        val first = executeOnce()
+        if (first is ApiResult.Error && first.code == 403 && config.username.isNotBlank()) {
+            val auth = login(config)
+            if (auth is ApiResult.Success) return executeOnce()
+        }
+        return first
+    }
+
+    suspend fun ping(config: ServiceConfig): ServiceHealth = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) {
+            return@withContext ServiceHealth(ServiceType.QBITTORRENT, configured = false, online = false)
+        }
+        when (val res = getWithAuth(config, "/api/v2/app/version")) {
+            is ApiResult.Success -> ServiceHealth(
+                type = ServiceType.QBITTORRENT,
+                configured = true,
+                online = true,
+                latencyMs = res.latencyMs,
+                version = res.data.trim()
+            )
+            is ApiResult.Error -> ServiceHealth(
+                type = ServiceType.QBITTORRENT,
+                configured = true,
+                online = false,
+                error = res.message
+            )
+        }
+    }
+
+    suspend fun getTorrents(config: ServiceConfig): List<TorrentItem> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext emptyList()
+        when (val res = getWithAuth(config, "/api/v2/torrents/info?sort=added_on&reverse=true")) {
+            is ApiResult.Success -> runCatching {
+                json.decodeFromString<List<QBitTorrentDto>>(res.data).map {
+                    TorrentItem(
+                        hash = it.hash,
+                        name = it.name,
+                        state = it.state,
+                        progress = it.progress.toFloat().coerceIn(0f, 1f),
+                        dlSpeed = it.dlspeed,
+                        ulSpeed = it.upspeed,
+                        etaSeconds = it.eta,
+                        sizeBytes = it.size,
+                        ratio = it.ratio,
+                        seeds = it.numSeeds,
+                        leechers = it.numLeechs
+                    )
+                }
+            }.getOrDefault(emptyList())
+            is ApiResult.Error -> emptyList()
+        }
+    }
+
+    suspend fun getTransferSummary(config: ServiceConfig, torrents: List<TorrentItem>): TransferSummary =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext TransferSummary()
+            val transfer = when (val res = getWithAuth(config, "/api/v2/transfer/info")) {
+                is ApiResult.Success -> runCatching { json.decodeFromString<QBitTransferInfoDto>(res.data) }.getOrNull()
+                is ApiResult.Error -> null
+            }
+            val altSpeed = when (val res = getWithAuth(config, "/api/v2/transfer/speedLimitsMode")) {
+                is ApiResult.Success -> res.data.trim() == "1"
+                is ApiResult.Error -> false
+            }
+            val paused = torrents.count { it.isPaused }
+            TransferSummary(
+                dlSpeedBytesPerSec = transfer?.dlInfoSpeed ?: torrents.sumOf { it.dlSpeed },
+                ulSpeedBytesPerSec = transfer?.upInfoSpeed ?: torrents.sumOf { it.ulSpeed },
+                altSpeedEnabled = altSpeed,
+                activeDownloading = torrents.count { it.isDownloading },
+                activeSeeding = torrents.count { it.isSeeding },
+                pausedCount = paused,
+                stalledCount = torrents.count { it.isStalled },
+                allPaused = torrents.isNotEmpty() && paused == torrents.size
+            )
+        }
+
+    suspend fun toggleAltSpeed(config: ServiceConfig): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        when (val res = postForm(config, "/api/v2/transfer/toggleSpeedLimitsMode", emptyMap())) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
+    /**
+     * Supports both qBittorrent 4.x (/pause, /resume) and 5.x (/stop, /start).
+     */
+    suspend fun setPaused(config: ServiceConfig, hashes: String, pause: Boolean): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val primaryPath = if (pause) "/api/v2/torrents/stop" else "/api/v2/torrents/start"
+            val legacyPath = if (pause) "/api/v2/torrents/pause" else "/api/v2/torrents/resume"
+            val primary = postForm(config, primaryPath, mapOf("hashes" to hashes))
+            if (primary is ApiResult.Success) return@withContext ApiResult.Success(Unit)
+            when (val legacy = postForm(config, legacyPath, mapOf("hashes" to hashes))) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> legacy
+            }
+        }
+
+    suspend fun reannounce(config: ServiceConfig, hash: String): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(config, "/api/v2/torrents/reannounce", mapOf("hashes" to hash))) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun deleteTorrent(config: ServiceConfig, hash: String, deleteFiles: Boolean): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(
+                config,
+                "/api/v2/torrents/delete",
+                mapOf("hashes" to hash, "deleteFiles" to deleteFiles.toString())
+            )) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    @Serializable
+    private data class QBitTransferInfoDto(
+        @SerialName("dl_info_speed") val dlInfoSpeed: Long = 0L,
+        @SerialName("up_info_speed") val upInfoSpeed: Long = 0L
+    )
+
+    @Serializable
+    private data class QBitTorrentDto(
+        val hash: String = "",
+        val name: String = "",
+        val state: String = "",
+        val progress: Double = 0.0,
+        val dlspeed: Long = 0L,
+        val upspeed: Long = 0L,
+        val eta: Long = 0L,
+        val size: Long = 0L,
+        val ratio: Double = 0.0,
+        @SerialName("num_seeds") val numSeeds: Int = 0,
+        @SerialName("num_leechs") val numLeechs: Int = 0
+    )
+}

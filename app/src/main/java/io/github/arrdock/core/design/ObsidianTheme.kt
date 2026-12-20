@@ -1,0 +1,77 @@
+package io.github.arrdock.core.design
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+
+private val ObsidianColorScheme = darkColorScheme(
+    primary = ObsidianTokens.Cyan,
+    onPrimary = ObsidianTokens.Background,
+    secondary = ObsidianTokens.Emerald,
+    onSecondary = ObsidianTokens.Background,
+    tertiary = ObsidianTokens.Violet,
+    background = ObsidianTokens.Background,
+    onBackground = ObsidianTokens.TextPrimary,
+    surface = ObsidianTokens.Surface,
+    onSurface = ObsidianTokens.TextPrimary,
+    surfaceVariant = ObsidianTokens.CardSurfaceSolid,
+    onSurfaceVariant = ObsidianTokens.TextSecondary,
+    error = ObsidianTokens.Rose,
+    onError = ObsidianTokens.TextPrimary,
+    outline = ObsidianTokens.CardBorder
+)
+
+private val ObsidianTypography = Typography(
+    headlineSmall = TextStyle(
+        fontSize = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.4).sp,
+        color = ObsidianTokens.TextPrimary
+    ),
+    titleMedium = TextStyle(
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp,
+        color = ObsidianTokens.TextPrimary
+    ),
+    titleSmall = TextStyle(
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = ObsidianTokens.TextSecondary
+    ),
+    bodyMedium = TextStyle(
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Normal,
+        color = ObsidianTokens.TextPrimary
+    ),
+    bodySmall = TextStyle(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Normal,
+        color = ObsidianTokens.TextSecondary
+    ),
+    labelMedium = TextStyle(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.4.sp,
+        color = ObsidianTokens.TextSecondary
+    ),
+    labelSmall = TextStyle(
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.5.sp,
+        color = ObsidianTokens.TextMuted
+    )
+)
+
+@Composable
+fun ObsidianTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = ObsidianColorScheme,
+        typography = ObsidianTypography,
+        content = content
+    )
+}

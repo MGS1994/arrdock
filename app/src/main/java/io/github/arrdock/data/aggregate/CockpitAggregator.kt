@@ -1,0 +1,81 @@
+package io.github.arrdock.data.aggregate
+
+import io.github.arrdock.core.model.ArrQueueWarning
+import io.github.arrdock.core.model.DiskInfo
+import io.github.arrdock.core.model.JellyfinPulse
+import io.github.arrdock.core.model.ServiceHealth
+import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.model.TorrentItem
+import io.github.arrdock.core.model.TransferSummary
+import io.github.arrdock.core.security.CredentialStore
+import io.github.arrdock.data.arr.ArrRepository
+import io.github.arrdock.data.jellyfin.JellyfinRepository
+import io.github.arrdock.data.qbittorrent.QBittorrentRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+
+data class CockpitSnapshot(
+    val health: Map<ServiceType, ServiceHealth> = ServiceType.entries.associateWith {
+        ServiceHealth(it, configured = false, online = false)
+    },
+    val disks: List<DiskInfo> = emptyList(),
+    val torrents: List<TorrentItem> = emptyList(),
+    val transfer: TransferSummary = TransferSummary(),
+    val queueWarnings: List<ArrQueueWarning> = emptyList(),
+    val jellyfinPulse: JellyfinPulse = JellyfinPulse(),
+    val lastUpdatedMs: Long = 0L
+)
+
+class CockpitAggregator(
+    private val credentialStore: CredentialStore,
+    private val sonarr: ArrRepository,
+    private val radarr: ArrRepository,
+    private val qbittorrent: QBittorrentRepository,
+    private val jellyfin: JellyfinRepository
+) {
+    suspend fun refresh(): CockpitSnapshot = coroutineScope {
+        val sonarrCfg = credentialStore.getConfig(ServiceType.SONARR)
+        val radarrCfg = credentialStore.getConfig(ServiceType.RADARR)
+        val qbitCfg = credentialStore.getConfig(ServiceType.QBITTORRENT)
+        val jfCfg = credentialStore.getConfig(ServiceType.JELLYFIN)
+
+        val sonarrHealthDef = async { sonarr.ping(sonarrCfg) }
+        val radarrHealthDef = async { radarr.ping(radarrCfg) }
+        val qbitHealthDef = async { qbittorrent.ping(qbitCfg) }
+        val jfHealthDef = async { jellyfin.ping(jfCfg) }
+
+        val sonarrDisksDef = async { sonarr.getDiskSpace(sonarrCfg) }
+        val radarrDisksDef = async { radarr.getDiskSpace(radarrCfg) }
+
+        val sonarrWarningsDef = async { sonarr.getQueueWarnings(sonarrCfg) }
+        val radarrWarningsDef = async { radarr.getQueueWarnings(radarrCfg) }
+
+        val torrentsDef = async { qbittorrent.getTorrents(qbitCfg) }
+        val jfPulseDef = async { jellyfin.getPulse(jfCfg) }
+
+        val torrents = torrentsDef.await()
+        val transfer = qbittorrent.getTransferSummary(qbitCfg, torrents)
+
+        // Deduplicate identical mount paths reported by both Sonarr and Radarr
+        val disks = (sonarrDisksDef.await() + radarrDisksDef.await())
+            .distinctBy { "${it.path}|${it.totalBytes}" }
+            .sortedBy { it.freeFraction }
+
+        val healthMap = mapOf(
+            ServiceType.SONARR to sonarrHealthDef.await(),
+            ServiceType.RADARR to radarrHealthDef.await(),
+            ServiceType.QBITTORRENT to qbitHealthDef.await(),
+            ServiceType.JELLYFIN to jfHealthDef.await()
+        )
+
+        CockpitSnapshot(
+            health = healthMap,
+            disks = disks,
+            torrents = torrents,
+            transfer = transfer,
+            queueWarnings = sonarrWarningsDef.await() + radarrWarningsDef.await(),
+            jellyfinPulse = jfPulseDef.await(),
+            lastUpdatedMs = System.currentTimeMillis()
+        )
+    }
+}

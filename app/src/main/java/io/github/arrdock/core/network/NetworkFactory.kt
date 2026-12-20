@@ -1,0 +1,82 @@
+package io.github.arrdock.core.network
+
+import android.annotation.SuppressLint
+import kotlinx.serialization.json.Json
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
+
+sealed interface ApiResult<out T> {
+    data class Success<T>(val data: T, val latencyMs: Long = 0L) : ApiResult<T>
+    data class Error(val message: String, val code: Int? = null) : ApiResult<Nothing>
+}
+
+object NetworkFactory {
+    val json: Json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    private class InMemoryCookieJar : CookieJar {
+        private val store = ConcurrentHashMap<String, MutableList<Cookie>>()
+
+        override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+            val hostCookies = store.getOrPut(url.host) { mutableListOf() }
+            synchronized(hostCookies) {
+                cookies.forEach { newCookie ->
+                    hostCookies.removeAll { it.name == newCookie.name && it.path == newCookie.path }
+                    hostCookies.add(newCookie)
+                }
+            }
+        }
+
+        override fun loadForRequest(url: HttpUrl): List<Cookie> {
+            val hostCookies = store[url.host] ?: return emptyList()
+            val now = System.currentTimeMillis()
+            synchronized(hostCookies) {
+                hostCookies.removeAll { it.expiresAt < now }
+                return hostCookies.filter { it.matches(url) }
+            }
+        }
+    }
+
+    private val sharedCookieJar = InMemoryCookieJar()
+
+    fun createClient(allowSelfSignedTls: Boolean = false, timeoutSeconds: Long = 10): OkHttpClient {
+        val builder = OkHttpClient.Builder()
+            .connectTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .writeTimeout(timeoutSeconds, TimeUnit.SECONDS)
+            .cookieJar(sharedCookieJar)
+
+        if (allowSelfSignedTls) {
+            applyTrustAll(builder)
+        }
+        return builder.build()
+    }
+
+    @SuppressLint("TrustAllX509TrustManager", "CustomX509TrustManager")
+    private fun applyTrustAll(builder: OkHttpClient.Builder) {
+        val trustAll = arrayOf<TrustManager>(
+            object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+        )
+        val sslContext = SSLContext.getInstance("TLS").apply {
+            init(null, trustAll, SecureRandom())
+        }
+        builder.sslSocketFactory(sslContext.socketFactory, trustAll[0] as X509TrustManager)
+        builder.hostnameVerifier { _, _ -> true }
+    }
+}

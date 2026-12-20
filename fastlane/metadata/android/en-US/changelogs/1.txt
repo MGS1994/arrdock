@@ -1,0 +1,4 @@
+- Initial v1.0.0 release
+- Unified Obsidian Bento cockpit for Sonarr, Radarr, qBittorrent, and Jellyfin
+- Live download queue, quick search/add, disk space warnings, and 1-tap speed controls
+- Dual-flavor builds: GitHub (with opt-in in-app updates) and F-Droid

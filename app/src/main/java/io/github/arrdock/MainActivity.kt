@@ -1,0 +1,152 @@
+package io.github.arrdock
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.arrdock.core.design.ObsidianTheme
+import io.github.arrdock.core.design.ObsidianTokens
+import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.ui.MainViewModel
+import io.github.arrdock.ui.cockpit.CockpitScreen
+import io.github.arrdock.ui.queue.QueueScreen
+import io.github.arrdock.ui.search.SearchAddScreen
+import io.github.arrdock.ui.settings.SettingsScreen
+
+private enum class ArrDockTab(val label: String, val icon: ImageVector) {
+    COCKPIT("Cockpit", Icons.Rounded.Dashboard),
+    QUEUE("Queue", Icons.Rounded.Download),
+    SEARCH("Search", Icons.Rounded.Search),
+    SETTINGS("Settings", Icons.Rounded.Settings)
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            ObsidianTheme {
+                ArrDockRoot()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
+    var activeTab by remember { mutableStateOf(ArrDockTab.COCKPIT) }
+    var focusService by remember { mutableStateOf<ServiceType?>(null) }
+
+    val snapshot by vm.snapshot.collectAsState()
+    val isRefreshing by vm.isRefreshing.collectAsState()
+    val configs by vm.configs.collectAsState()
+    val pollingSeconds by vm.pollingSeconds.collectAsState()
+
+    val searchType by vm.searchType.collectAsState()
+    val searchResults by vm.searchResults.collectAsState()
+    val isSearching by vm.isSearching.collectAsState()
+    val searchStatus by vm.searchStatus.collectAsState()
+
+    val updateInfo by vm.updateInfo.collectAsState()
+    val updateStatus by vm.updateStatus.collectAsState()
+    val updateProgress by vm.updateProgress.collectAsState()
+
+    Scaffold(
+        containerColor = ObsidianTokens.Background,
+        bottomBar = {
+            NavigationBar(
+                containerColor = ObsidianTokens.Surface,
+                contentColor = ObsidianTokens.TextPrimary
+            ) {
+                ArrDockTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = activeTab == tab,
+                        onClick = {
+                            if (tab != ArrDockTab.SETTINGS) focusService = null
+                            activeTab = tab
+                        },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = ObsidianTokens.Cyan,
+                            selectedTextColor = ObsidianTokens.Cyan,
+                            indicatorColor = ObsidianTokens.CyanDim,
+                            unselectedIconColor = ObsidianTokens.TextMuted,
+                            unselectedTextColor = ObsidianTokens.TextMuted
+                        )
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        val mod = Modifier.padding(innerPadding)
+        when (activeTab) {
+            ArrDockTab.COCKPIT -> CockpitScreen(
+                snapshot = snapshot,
+                isRefreshing = isRefreshing,
+                onRefresh = vm::refresh,
+                onTogglePauseAll = vm::togglePauseAll,
+                onToggleAltSpeed = vm::toggleAltSpeed,
+                onToggleTorrentPause = vm::toggleTorrentPause,
+                onOpenServiceSetup = { service ->
+                    focusService = service
+                    activeTab = ArrDockTab.SETTINGS
+                },
+                onOpenQueue = { activeTab = ArrDockTab.QUEUE },
+                modifier = mod
+            )
+            ArrDockTab.QUEUE -> QueueScreen(
+                torrents = snapshot.torrents,
+                onTogglePause = vm::toggleTorrentPause,
+                onReannounce = vm::reannounceTorrent,
+                onDelete = vm::deleteTorrent,
+                modifier = mod
+            )
+            ArrDockTab.SEARCH -> SearchAddScreen(
+                selectedType = searchType,
+                results = searchResults,
+                isSearching = isSearching,
+                statusMessage = searchStatus,
+                onSelectType = vm::selectSearchType,
+                onSearch = vm::searchMedia,
+                onQuickAdd = vm::quickAdd,
+                modifier = mod
+            )
+            ArrDockTab.SETTINGS -> SettingsScreen(
+                configs = configs,
+                pollingSeconds = pollingSeconds,
+                updateInfo = updateInfo,
+                updateStatus = updateStatus,
+                updateProgress = updateProgress,
+                onSaveConfig = vm::saveConfig,
+                onSetPollingSeconds = vm::setPollingSeconds,
+                onCheckUpdate = vm::checkForUpdate,
+                onInstallUpdate = vm::installUpdate,
+                onWipeAllData = vm::wipeAllData,
+                focusService = focusService,
+                modifier = mod
+            )
+        }
+    }
+}
