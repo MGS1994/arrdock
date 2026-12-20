@@ -40,12 +40,14 @@ import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.model.ServiceConfig
+import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.update.UpdateInfo
 
 @Composable
 fun SettingsScreen(
     configs: Map<ServiceType, ServiceConfig>,
+    health: Map<ServiceType, ServiceHealth> = emptyMap(),
     pollingSeconds: Int,
     updateInfo: UpdateInfo?,
     updateStatus: String?,
@@ -83,6 +85,7 @@ fun SettingsScreen(
                 Spacer(Modifier.height(10.dp))
                 ServiceType.entries.forEachIndexed { idx, type ->
                     val cfg = configs[type] ?: ServiceConfig(type = type)
+                    val svcHealth = health[type]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -97,8 +100,20 @@ fun SettingsScreen(
                             Text(
                                 text = if (cfg.baseUrl.isNotBlank()) cfg.baseUrl else "Not configured",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (cfg.isConfigured) ObsidianTokens.Emerald else ObsidianTokens.TextMuted
+                                color = when {
+                                    !cfg.isConfigured -> ObsidianTokens.TextMuted
+                                    svcHealth?.online == true -> ObsidianTokens.Emerald
+                                    svcHealth?.error != null -> ObsidianTokens.Rose
+                                    else -> ObsidianTokens.TextSecondary
+                                }
                             )
+                            if (cfg.isConfigured && svcHealth?.online != true && !svcHealth?.error.isNullOrBlank()) {
+                                Text(
+                                    text = svcHealth?.error.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ObsidianTokens.Rose
+                                )
+                            }
                         }
                         FilledTonalButton(
                             onClick = { editingService = type },

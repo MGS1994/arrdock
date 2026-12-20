@@ -135,6 +135,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
             )
             ArrDockTab.SETTINGS -> SettingsScreen(
                 configs = configs,
+                health = snapshot.health,
                 pollingSeconds = pollingSeconds,
                 updateInfo = updateInfo,
                 updateStatus = updateStatus,

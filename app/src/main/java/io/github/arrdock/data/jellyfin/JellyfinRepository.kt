@@ -21,6 +21,10 @@ class JellyfinRepository {
             val client = NetworkFactory.createClient(config.allowSelfSignedTls)
             val request = Request.Builder()
                 .url("${config.normalizedBaseUrl()}$path")
+                .addHeader(
+                    "Authorization",
+                    "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.0.0\", Token=\"${config.apiKey}\""
+                )
                 .addHeader("X-Emby-Token", config.apiKey)
                 .get()
                 .build()
