@@ -71,8 +71,8 @@ jobs:
           else
             LABEL="latest"
             echo "RELEASE_TAG=latest" >> "$GITHUB_ENV"
-            echo "RELEASE_NAME=ArrDock Latest (${{ github.sha }})" >> "$GITHUB_ENV"
-            echo "MAKE_LATEST=true" >> "$GITHUB_ENV"
+            echo "RELEASE_NAME=ArrDock Nightly (${{ github.sha }})" >> "$GITHUB_ENV"
+            echo "MAKE_LATEST=false" >> "$GITHUB_ENV"
           fi
 
           cp app/build/outputs/apk/github/${{ env.BUILD_VARIANT }}/*.apk "dist/arrdock-github-${LABEL}.apk"

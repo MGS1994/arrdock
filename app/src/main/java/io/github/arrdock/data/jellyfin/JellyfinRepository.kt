@@ -1,6 +1,7 @@
 package io.github.arrdock.data.jellyfin
 
 import io.github.arrdock.core.model.JellyfinPulse
+import io.github.arrdock.core.model.JellyfinSessionInfo
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
@@ -71,13 +72,36 @@ class JellyfinRepository {
             is ApiResult.Success -> runCatching { json.decodeFromString<List<JellyfinSessionDto>>(res.data) }.getOrDefault(emptyList())
             is ApiResult.Error -> emptyList()
         }
-        val playing = sessions.mapNotNull { it.nowPlayingItem?.name }.filter { it.isNotBlank() }
+        val activeSessions = sessions.mapNotNull { s ->
+            val item = s.nowPlayingItem ?: return@mapNotNull null
+            val title = buildString {
+                if (!item.seriesName.isNullOrBlank()) append("${item.seriesName} — ")
+                append(item.name.orEmpty())
+            }.trim()
+            if (title.isBlank()) return@mapNotNull null
+            val pos = s.playState?.positionTicks
+            val runtime = item.runTimeTicks
+            val progress = if (pos != null && runtime != null && runtime > 0L) {
+                (pos.toFloat() / runtime.toFloat()).coerceIn(0f, 1f)
+            } else {
+                null
+            }
+            JellyfinSessionInfo(
+                userName = s.userName.orEmpty().ifBlank { "Unknown" },
+                title = title,
+                deviceName = s.deviceName.orEmpty().ifBlank { "Device" },
+                client = s.client.orEmpty().ifBlank { "Jellyfin" },
+                progress = progress,
+                isPaused = s.playState?.isPaused == true
+            )
+        }
         JellyfinPulse(
-            activeStreams = playing.size,
+            activeStreams = activeSessions.size,
             movieCount = counts?.movieCount ?: 0,
             seriesCount = counts?.seriesCount ?: 0,
             episodeCount = counts?.episodeCount ?: 0,
-            nowPlaying = playing.take(3)
+            nowPlaying = activeSessions.map { it.title }.take(3),
+            sessions = activeSessions
         )
     }
 
@@ -95,11 +119,23 @@ class JellyfinRepository {
 
     @Serializable
     private data class JellyfinSessionDto(
-        @SerialName("NowPlayingItem") val nowPlayingItem: JellyfinNowPlayingDto? = null
+        @SerialName("UserName") val userName: String? = null,
+        @SerialName("DeviceName") val deviceName: String? = null,
+        @SerialName("Client") val client: String? = null,
+        @SerialName("NowPlayingItem") val nowPlayingItem: JellyfinNowPlayingDto? = null,
+        @SerialName("PlayState") val playState: JellyfinPlayStateDto? = null
     )
 
     @Serializable
     private data class JellyfinNowPlayingDto(
-        @SerialName("Name") val name: String? = null
+        @SerialName("Name") val name: String? = null,
+        @SerialName("SeriesName") val seriesName: String? = null,
+        @SerialName("RunTimeTicks") val runTimeTicks: Long? = null
+    )
+
+    @Serializable
+    private data class JellyfinPlayStateDto(
+        @SerialName("PositionTicks") val positionTicks: Long? = null,
+        @SerialName("IsPaused") val isPaused: Boolean = false
     )
 }

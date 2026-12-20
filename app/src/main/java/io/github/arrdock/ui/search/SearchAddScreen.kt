@@ -2,6 +2,8 @@ package io.github.arrdock.ui.search
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,11 +23,13 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -42,21 +46,30 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.ObsidianTokens
+import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.MediaSearchResult
+import io.github.arrdock.core.model.QualityProfile
+import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.ServiceType
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SearchAddScreen(
     selectedType: ServiceType,
     results: List<MediaSearchResult>,
     isSearching: Boolean,
     statusMessage: String?,
+    addProfiles: List<QualityProfile>,
+    addFolders: List<RootFolder>,
+    isLoadingAddOptions: Boolean,
     onSelectType: (ServiceType) -> Unit,
     onSearch: (String) -> Unit,
-    onQuickAdd: (MediaSearchResult) -> Unit,
+    onRequestAddOptions: (ServiceType) -> Unit,
+    onConfirmAdd: (MediaSearchResult, Int, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
+    var pendingItem by remember { mutableStateOf<MediaSearchResult?>(null) }
 
     Column(
         modifier = modifier
@@ -155,7 +168,12 @@ fun SearchAddScreen(
                             }
                             Spacer(Modifier.width(10.dp))
                             FilledTonalButton(
-                                onClick = { if (!item.alreadyAdded) onQuickAdd(item) },
+                                onClick = {
+                                    if (!item.alreadyAdded) {
+                                        pendingItem = item
+                                        onRequestAddOptions(item.type)
+                                    }
+                                },
                                 enabled = !item.alreadyAdded,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(10.dp),
@@ -172,6 +190,112 @@ fun SearchAddScreen(
                                 Text(if (item.alreadyAdded) "Added" else "Add", fontSize = 12.sp)
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    pendingItem?.let { item ->
+        var selectedProfileId by remember(addProfiles) { mutableStateOf(addProfiles.firstOrNull()?.id) }
+        var selectedFolder by remember(addFolders) { mutableStateOf(addFolders.firstOrNull()?.path) }
+
+        ModalBottomSheet(
+            onDismissRequest = { pendingItem = null },
+            containerColor = ObsidianTokens.CardSurfaceSolid
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Add to ${item.type.label}",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = ObsidianTokens.TextPrimary
+                )
+                Text(
+                    text = buildString {
+                        append(item.title)
+                        if (item.year != null) append(" (${item.year})")
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ObsidianTokens.Cyan
+                )
+
+                if (isLoadingAddOptions) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator(color = ObsidianTokens.Cyan)
+                    }
+                } else {
+                    Text("QUALITY PROFILE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        addProfiles.forEach { profile ->
+                            FilterChip(
+                                selected = selectedProfileId == profile.id,
+                                onClick = { selectedProfileId = profile.id },
+                                label = { Text(profile.name, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ObsidianTokens.CyanDim,
+                                    selectedLabelColor = ObsidianTokens.Cyan,
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextSecondary
+                                )
+                            )
+                        }
+                    }
+
+                    Text("ROOT FOLDER", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        addFolders.forEach { folder ->
+                            FilterChip(
+                                selected = selectedFolder == folder.path,
+                                onClick = { selectedFolder = folder.path },
+                                label = {
+                                    Text(
+                                        "${folder.path} (${Formatters.bytes(folder.freeSpaceBytes)})",
+                                        fontSize = 11.sp
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ObsidianTokens.EmeraldDim,
+                                    selectedLabelColor = ObsidianTokens.Emerald,
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextSecondary
+                                )
+                            )
+                        }
+                    }
+
+                    FilledTonalButton(
+                        onClick = {
+                            val pid = selectedProfileId
+                            val path = selectedFolder
+                            if (pid != null && path != null) {
+                                onConfirmAdd(item, pid, path)
+                                pendingItem = null
+                            }
+                        },
+                        enabled = selectedProfileId != null && selectedFolder != null,
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CyanDim,
+                            contentColor = ObsidianTokens.Cyan
+                        )
+                    ) {
+                        Text("Add & Start Search", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

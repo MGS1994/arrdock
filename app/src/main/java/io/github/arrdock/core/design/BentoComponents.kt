@@ -1,5 +1,6 @@
 package io.github.arrdock.core.design
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -181,5 +186,63 @@ fun BentoProgressBar(
                 .clip(RoundedCornerShape(height))
                 .background(color)
         )
+    }
+}
+
+@Composable
+fun SpeedSparkline(
+    downSamples: List<Long>,
+    upSamples: List<Long>,
+    modifier: Modifier = Modifier
+) {
+    val maxVal = maxOf(
+        downSamples.maxOrNull() ?: 0L,
+        upSamples.maxOrNull() ?: 0L,
+        1024L
+    ).toFloat()
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(30.dp)
+    ) {
+        val w = size.width
+        val h = size.height
+
+        fun drawSeries(samples: List<Long>, color: Color, fillAlpha: Float) {
+            if (samples.size < 2) return
+            val step = w / (samples.size - 1).coerceAtLeast(1)
+            val linePath = Path()
+            val fillPath = Path()
+            samples.forEachIndexed { idx, value ->
+                val x = idx * step
+                val y = h - ((value.toFloat() / maxVal).coerceIn(0f, 1f) * (h - 4f)) - 2f
+                if (idx == 0) {
+                    linePath.moveTo(x, y)
+                    fillPath.moveTo(x, h)
+                    fillPath.lineTo(x, y)
+                } else {
+                    linePath.lineTo(x, y)
+                    fillPath.lineTo(x, y)
+                }
+            }
+            fillPath.lineTo((samples.size - 1) * step, h)
+            fillPath.close()
+
+            drawPath(
+                path = fillPath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(color.copy(alpha = fillAlpha), Color.Transparent)
+                )
+            )
+            drawPath(
+                path = linePath,
+                color = color,
+                style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+
+        drawSeries(upSamples, ObsidianTokens.Emerald, 0.12f)
+        drawSeries(downSamples, ObsidianTokens.Cyan, 0.22f)
     }
 }

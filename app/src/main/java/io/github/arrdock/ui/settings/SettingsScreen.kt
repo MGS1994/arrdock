@@ -2,6 +2,8 @@ package io.github.arrdock.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -33,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.arrdock.BuildConfig
@@ -52,10 +56,17 @@ fun SettingsScreen(
     updateInfo: UpdateInfo?,
     updateStatus: String?,
     updateProgress: Float?,
+    backupStatus: String?,
+    testResult: String?,
+    testInProgress: Boolean,
     onSaveConfig: (ServiceConfig) -> Unit,
+    onTestConfig: (ServiceConfig) -> Unit,
+    onClearTestResult: () -> Unit,
     onSetPollingSeconds: (Int) -> Unit,
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (UpdateInfo) -> Unit,
+    onExportConfig: () -> String,
+    onImportConfig: (String) -> Unit,
     onWipeAllData: () -> Unit,
     focusService: ServiceType? = null,
     modifier: Modifier = Modifier
@@ -63,6 +74,30 @@ fun SettingsScreen(
     val context = LocalContext.current
     var editingService by remember(focusService) { mutableStateOf(focusService) }
     var confirmWipe by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(onExportConfig().toByteArray(Charsets.UTF_8))
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    onImportConfig(input.bufferedReader().readText())
+                }
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -116,7 +151,10 @@ fun SettingsScreen(
                             }
                         }
                         FilledTonalButton(
-                            onClick = { editingService = type },
+                            onClick = {
+                                onClearTestResult()
+                                editingService = type
+                            },
                             shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
                                 containerColor = ObsidianTokens.CyanDim,
@@ -154,6 +192,46 @@ fun SettingsScreen(
             }
         }
 
+        // Local Backup & Restore (JSON)
+        item {
+            BentoCard {
+                Text("LOCAL BACKUP", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Export or import your service configuration locally (no cloud sync).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ObsidianTokens.TextSecondary
+                )
+                if (!backupStatus.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(backupStatus, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.Emerald)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { exportLauncher.launch("arrdock-backup.json") },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CyanDim,
+                            contentColor = ObsidianTokens.Cyan
+                        )
+                    ) {
+                        Text("Export JSON", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CardSurfaceSolid,
+                            contentColor = ObsidianTokens.TextPrimary
+                        )
+                    ) {
+                        Text("Import JSON", fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
         // Opt-in In-App Updates (GitHub Releases)
         item {
             BentoCard {
@@ -176,6 +254,16 @@ fun SettingsScreen(
                 if (!updateStatus.isNullOrBlank()) {
                     Spacer(Modifier.height(6.dp))
                     Text(updateStatus, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.Cyan)
+                }
+                if (updateInfo != null && updateInfo.isNewer && updateInfo.releaseNotes.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = updateInfo.releaseNotes.trim(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianTokens.TextSecondary,
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 if (updateProgress != null) {
                     Spacer(Modifier.height(8.dp))
@@ -244,8 +332,15 @@ fun SettingsScreen(
         val existing = configs[type] ?: ServiceConfig(type = type)
         ServiceConfigDialog(
             initial = existing,
-            onDismiss = { editingService = null },
+            testResult = testResult,
+            testInProgress = testInProgress,
+            onTest = onTestConfig,
+            onDismiss = {
+                onClearTestResult()
+                editingService = null
+            },
             onSave = {
+                onClearTestResult()
                 onSaveConfig(it)
                 editingService = null
             }
@@ -284,6 +379,9 @@ fun SettingsScreen(
 @Composable
 private fun ServiceConfigDialog(
     initial: ServiceConfig,
+    testResult: String?,
+    testInProgress: Boolean,
+    onTest: (ServiceConfig) -> Unit,
     onDismiss: () -> Unit,
     onSave: (ServiceConfig) -> Unit
 ) {
@@ -292,6 +390,15 @@ private fun ServiceConfigDialog(
     var username by remember { mutableStateOf(initial.username) }
     var password by remember { mutableStateOf(initial.password) }
     var allowSelfSigned by remember { mutableStateOf(initial.allowSelfSignedTls) }
+
+    fun currentDraft() = initial.copy(
+        baseUrl = baseUrl.trim(),
+        apiKey = apiKey.trim(),
+        username = username.trim(),
+        password = password,
+        allowSelfSignedTls = allowSelfSigned,
+        enabled = true
+    )
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -344,21 +451,37 @@ private fun ServiceConfigDialog(
                     )
                     Switch(checked = allowSelfSigned, onCheckedChange = { allowSelfSigned = it })
                 }
+
+                // Test Connection button + live inline result
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = { onTest(currentDraft()) },
+                        enabled = !testInProgress && baseUrl.isNotBlank(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.EmeraldDim,
+                            contentColor = ObsidianTokens.Emerald
+                        )
+                    ) {
+                        Text(if (testInProgress) "Testing…" else "Test Connection", fontSize = 12.sp)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (!testResult.isNullOrBlank()) {
+                    val isOk = testResult.startsWith("Online")
+                    Text(
+                        text = testResult,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isOk) ObsidianTokens.Emerald else ObsidianTokens.Rose
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                onSave(
-                    initial.copy(
-                        baseUrl = baseUrl.trim(),
-                        apiKey = apiKey.trim(),
-                        username = username.trim(),
-                        password = password,
-                        allowSelfSignedTls = allowSelfSigned,
-                        enabled = true
-                    )
-                )
-            }) {
+            TextButton(onClick = { onSave(currentDraft()) }) {
                 Text("Save", color = ObsidianTokens.Cyan, fontWeight = FontWeight.SemiBold)
             }
         },

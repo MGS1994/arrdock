@@ -116,12 +116,22 @@ data class ArrQueueWarning(
     val message: String?
 )
 
+data class JellyfinSessionInfo(
+    val userName: String,
+    val title: String,
+    val deviceName: String,
+    val client: String,
+    val progress: Float?,
+    val isPaused: Boolean
+)
+
 data class JellyfinPulse(
     val activeStreams: Int = 0,
     val movieCount: Int = 0,
     val seriesCount: Int = 0,
     val episodeCount: Int = 0,
-    val nowPlaying: List<String> = emptyList()
+    val nowPlaying: List<String> = emptyList(),
+    val sessions: List<JellyfinSessionInfo> = emptyList()
 )
 
 data class MediaSearchResult(

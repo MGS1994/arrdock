@@ -59,6 +59,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     var focusService by remember { mutableStateOf<ServiceType?>(null) }
 
     val snapshot by vm.snapshot.collectAsState()
+    val downHistory by vm.downHistory.collectAsState()
+    val upHistory by vm.upHistory.collectAsState()
     val isRefreshing by vm.isRefreshing.collectAsState()
     val configs by vm.configs.collectAsState()
     val pollingSeconds by vm.pollingSeconds.collectAsState()
@@ -67,6 +69,13 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val searchResults by vm.searchResults.collectAsState()
     val isSearching by vm.isSearching.collectAsState()
     val searchStatus by vm.searchStatus.collectAsState()
+    val addProfiles by vm.addProfiles.collectAsState()
+    val addFolders by vm.addFolders.collectAsState()
+    val isLoadingAddOptions by vm.isLoadingAddOptions.collectAsState()
+
+    val testResult by vm.testResult.collectAsState()
+    val testInProgress by vm.testInProgress.collectAsState()
+    val backupStatus by vm.backupStatus.collectAsState()
 
     val updateInfo by vm.updateInfo.collectAsState()
     val updateStatus by vm.updateStatus.collectAsState()
@@ -104,6 +113,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
         when (activeTab) {
             ArrDockTab.COCKPIT -> CockpitScreen(
                 snapshot = snapshot,
+                downHistory = downHistory,
+                upHistory = upHistory,
                 isRefreshing = isRefreshing,
                 onRefresh = vm::refresh,
                 onTogglePauseAll = vm::togglePauseAll,
@@ -118,6 +129,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
             )
             ArrDockTab.QUEUE -> QueueScreen(
                 torrents = snapshot.torrents,
+                isRefreshing = isRefreshing,
+                onRefresh = vm::refresh,
                 onTogglePause = vm::toggleTorrentPause,
                 onReannounce = vm::reannounceTorrent,
                 onDelete = vm::deleteTorrent,
@@ -128,9 +141,13 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 results = searchResults,
                 isSearching = isSearching,
                 statusMessage = searchStatus,
+                addProfiles = addProfiles,
+                addFolders = addFolders,
+                isLoadingAddOptions = isLoadingAddOptions,
                 onSelectType = vm::selectSearchType,
                 onSearch = vm::searchMedia,
-                onQuickAdd = vm::quickAdd,
+                onRequestAddOptions = vm::loadAddOptions,
+                onConfirmAdd = vm::confirmAdd,
                 modifier = mod
             )
             ArrDockTab.SETTINGS -> SettingsScreen(
@@ -140,10 +157,17 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 updateInfo = updateInfo,
                 updateStatus = updateStatus,
                 updateProgress = updateProgress,
+                backupStatus = backupStatus,
+                testResult = testResult,
+                testInProgress = testInProgress,
                 onSaveConfig = vm::saveConfig,
+                onTestConfig = vm::testConfig,
+                onClearTestResult = vm::clearTestResult,
                 onSetPollingSeconds = vm::setPollingSeconds,
                 onCheckUpdate = vm::checkForUpdate,
                 onInstallUpdate = vm::installUpdate,
+                onExportConfig = vm::exportConfigJson,
+                onImportConfig = vm::importConfigJson,
                 onWipeAllData = vm::wipeAllData,
                 focusService = focusService,
                 modifier = mod

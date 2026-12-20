@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -26,6 +27,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,9 +55,12 @@ private enum class QueueFilter(val label: String) {
     STALLED("Stalled")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QueueScreen(
     torrents: List<TorrentItem>,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     onTogglePause: (TorrentItem) -> Unit,
     onReannounce: (TorrentItem) -> Unit,
     onDelete: (TorrentItem, Boolean) -> Unit,
@@ -95,81 +100,88 @@ fun QueueScreen(
             }
         }
 
-        if (filtered.isEmpty()) {
-            BentoCard(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
-                Text(
-                    text = "No torrents match \"${filter.label}\".",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ObsidianTokens.TextSecondary
-                )
-            }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(
-                    start = ObsidianTokens.ScreenPadding,
-                    end = ObsidianTokens.ScreenPadding,
-                    bottom = ObsidianTokens.ScreenPadding
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(filtered, key = { it.hash }) { torrent ->
-                    val barColor = when {
-                        torrent.isPaused -> ObsidianTokens.TextMuted
-                        torrent.isStalled -> ObsidianTokens.Amber
-                        torrent.progress >= 1f -> ObsidianTokens.Emerald
-                        else -> ObsidianTokens.Cyan
-                    }
-                    BentoCard {
-                        Text(
-                            text = torrent.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = ObsidianTokens.TextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        BentoProgressBar(progress = torrent.progress, color = barColor)
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                TabularText(
-                                    text = "${(torrent.progress * 100).toInt()}% • ${Formatters.bytes(torrent.sizeBytes)} • ETA ${Formatters.eta(torrent.etaSeconds)}",
-                                    style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
-                                )
-                                TabularText(
-                                    text = "↓ ${Formatters.speed(torrent.dlSpeed)}  ↑ ${Formatters.speed(torrent.ulSpeed)}  Ratio ${String.format("%.2f", torrent.ratio)}",
-                                    style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted)
-                                )
-                            }
-                            Row {
-                                IconButton(onClick = { onTogglePause(torrent) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(
-                                        imageVector = if (torrent.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                                        contentDescription = if (torrent.isPaused) "Resume" else "Pause",
-                                        tint = barColor,
-                                        modifier = Modifier.size(18.dp)
+        PullToRefreshBox(
+            isRefreshing = isRefreshing,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            if (filtered.isEmpty()) {
+                BentoCard(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
+                    Text(
+                        text = "No torrents match \"${filter.label}\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ObsidianTokens.TextSecondary
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = ObsidianTokens.ScreenPadding,
+                        end = ObsidianTokens.ScreenPadding,
+                        bottom = ObsidianTokens.ScreenPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(filtered, key = { it.hash }) { torrent ->
+                        val barColor = when {
+                            torrent.isPaused -> ObsidianTokens.TextMuted
+                            torrent.isStalled -> ObsidianTokens.Amber
+                            torrent.progress >= 1f -> ObsidianTokens.Emerald
+                            else -> ObsidianTokens.Cyan
+                        }
+                        BentoCard {
+                            Text(
+                                text = torrent.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ObsidianTokens.TextPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            BentoProgressBar(progress = torrent.progress, color = barColor)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    TabularText(
+                                        text = "${(torrent.progress * 100).toInt()}% • ${Formatters.bytes(torrent.sizeBytes)} • ETA ${Formatters.eta(torrent.etaSeconds)}",
+                                        style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
+                                    )
+                                    TabularText(
+                                        text = "↓ ${Formatters.speed(torrent.dlSpeed)}  ↑ ${Formatters.speed(torrent.ulSpeed)}  Ratio ${String.format("%.2f", torrent.ratio)}",
+                                        style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted)
                                     )
                                 }
-                                IconButton(onClick = { onReannounce(torrent) }, modifier = Modifier.size(34.dp)) {
-                                    Icon(
-                                        Icons.Rounded.Refresh,
-                                        contentDescription = "Reannounce",
-                                        tint = ObsidianTokens.TextSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                IconButton(onClick = { pendingDelete = torrent }, modifier = Modifier.size(34.dp)) {
-                                    Icon(
-                                        Icons.Rounded.Delete,
-                                        contentDescription = "Remove",
-                                        tint = ObsidianTokens.Rose,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                Row {
+                                    IconButton(onClick = { onTogglePause(torrent) }, modifier = Modifier.size(34.dp)) {
+                                        Icon(
+                                            imageVector = if (torrent.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                                            contentDescription = if (torrent.isPaused) "Resume" else "Pause",
+                                            tint = barColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { onReannounce(torrent) }, modifier = Modifier.size(34.dp)) {
+                                        Icon(
+                                            Icons.Rounded.Refresh,
+                                            contentDescription = "Reannounce",
+                                            tint = ObsidianTokens.TextSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { pendingDelete = torrent }, modifier = Modifier.size(34.dp)) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = "Remove",
+                                            tint = ObsidianTokens.Rose,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

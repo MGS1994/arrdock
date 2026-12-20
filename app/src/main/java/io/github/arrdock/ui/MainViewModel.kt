@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.arrdock.ArrDockApp
 import io.github.arrdock.core.model.MediaSearchResult
+import io.github.arrdock.core.model.QualityProfile
+import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentItem
@@ -27,10 +29,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _snapshot = MutableStateFlow(CockpitSnapshot())
     val snapshot: StateFlow<CockpitSnapshot> = _snapshot.asStateFlow()
 
+    private val _downHistory = MutableStateFlow<List<Long>>(emptyList())
+    val downHistory: StateFlow<List<Long>> = _downHistory.asStateFlow()
+
+    private val _upHistory = MutableStateFlow<List<Long>>(emptyList())
+    val upHistory: StateFlow<List<Long>> = _upHistory.asStateFlow()
+
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
-    // Search state
+    // Search & Add options state
     private val _searchType = MutableStateFlow(ServiceType.RADARR)
     val searchType: StateFlow<ServiceType> = _searchType.asStateFlow()
 
@@ -42,6 +50,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchStatus = MutableStateFlow<String?>(null)
     val searchStatus: StateFlow<String?> = _searchStatus.asStateFlow()
+
+    private val _addProfiles = MutableStateFlow<List<QualityProfile>>(emptyList())
+    val addProfiles: StateFlow<List<QualityProfile>> = _addProfiles.asStateFlow()
+
+    private val _addFolders = MutableStateFlow<List<RootFolder>>(emptyList())
+    val addFolders: StateFlow<List<RootFolder>> = _addFolders.asStateFlow()
+
+    private val _isLoadingAddOptions = MutableStateFlow(false)
+    val isLoadingAddOptions: StateFlow<Boolean> = _isLoadingAddOptions.asStateFlow()
+
+    // Service connection test state
+    private val _testResult = MutableStateFlow<String?>(null)
+    val testResult: StateFlow<String?> = _testResult.asStateFlow()
+
+    private val _testInProgress = MutableStateFlow(false)
+    val testInProgress: StateFlow<Boolean> = _testInProgress.asStateFlow()
+
+    // Backup state
+    private val _backupStatus = MutableStateFlow<String?>(null)
+    val backupStatus: StateFlow<String?> = _backupStatus.asStateFlow()
 
     // Update state
     private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
@@ -75,7 +103,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isRefreshing.value = true
             runCatching {
-                _snapshot.value = container.cockpitAggregator.refresh()
+                val next = container.cockpitAggregator.refresh()
+                _snapshot.value = next
+                _downHistory.value = (_downHistory.value + next.transfer.dlSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
+                _upHistory.value = (_upHistory.value + next.transfer.ulSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
             }
             _isRefreshing.value = false
         }
@@ -145,19 +176,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun quickAdd(item: MediaSearchResult) {
+    fun loadAddOptions(type: ServiceType) {
+        viewModelScope.launch {
+            _isLoadingAddOptions.value = true
+            val repo = if (type == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(type)
+            _addProfiles.value = repo.getQualityProfiles(cfg)
+            _addFolders.value = repo.getRootFolders(cfg)
+            _isLoadingAddOptions.value = false
+        }
+    }
+
+    fun confirmAdd(item: MediaSearchResult, profileId: Int, rootFolderPath: String) {
         viewModelScope.launch {
             val repo = if (item.type == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
             val cfg = container.credentialStore.getConfig(item.type)
-            val profiles = repo.getQualityProfiles(cfg)
-            val roots = repo.getRootFolders(cfg)
-            val profile = profiles.firstOrNull()
-            val root = roots.firstOrNull()
-            if (profile == null || root == null) {
-                _searchStatus.value = "Missing quality profile or root folder in ${item.type.label}."
-                return@launch
-            }
-            when (val res = repo.addMedia(cfg, item, profile.id, root.path)) {
+            when (val res = repo.addMedia(cfg, item, profileId, rootFolderPath)) {
                 is ApiResult.Success -> {
                     _searchStatus.value = "Added \"${item.title}\" and started search."
                     _searchResults.value = _searchResults.value.map {
@@ -169,9 +203,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun testConfig(config: ServiceConfig) {
+        viewModelScope.launch {
+            _testInProgress.value = true
+            _testResult.value = null
+            val health = when (config.type) {
+                ServiceType.SONARR -> container.sonarrRepository.ping(config)
+                ServiceType.RADARR -> container.radarrRepository.ping(config)
+                ServiceType.QBITTORRENT -> container.qbitRepository.ping(config)
+                ServiceType.JELLYFIN -> container.jellyfinRepository.ping(config)
+            }
+            _testResult.value = if (health.online) {
+                val ver = health.version?.takeIf { it.isNotBlank() }?.let { " • v$it" }.orEmpty()
+                "Online • ${health.latencyMs ?: 0}ms$ver"
+            } else {
+                health.error ?: "Connection failed"
+            }
+            _testInProgress.value = false
+        }
+    }
+
+    fun clearTestResult() {
+        _testResult.value = null
+    }
+
     fun saveConfig(config: ServiceConfig) {
         container.credentialStore.saveConfig(config)
         refresh()
+    }
+
+    fun exportConfigJson(): String {
+        _backupStatus.value = "Backup exported."
+        return container.credentialStore.exportJson()
+    }
+
+    fun importConfigJson(raw: String) {
+        container.credentialStore.importJson(raw)
+            .onSuccess { count ->
+                _backupStatus.value = "Imported $count configured service(s)."
+                refresh()
+            }
+            .onFailure {
+                _backupStatus.value = "Import failed: ${it.message ?: "Invalid JSON"}"
+            }
     }
 
     fun setPollingSeconds(seconds: Int) {
@@ -181,8 +255,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun wipeAllData() {
         container.credentialStore.clearAll()
         _snapshot.value = CockpitSnapshot()
+        _downHistory.value = emptyList()
+        _upHistory.value = emptyList()
         _searchResults.value = emptyList()
         _searchStatus.value = null
+        _backupStatus.value = null
     }
 
     fun checkForUpdate() {
@@ -226,5 +303,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    companion object {
+        private const val MAX_SPARKLINE_SAMPLES = 30
     }
 }

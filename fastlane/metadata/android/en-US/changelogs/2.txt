@@ -1,0 +1,10 @@
+ArrDock v1.1.0
+- Test Connection button in Service Setup dialog (shows live latency, version, or exact error)
+- Live 30-sample speed sparkline graph inside the Transfer Bento card
+- Quality Profile & Root Folder picker bottom sheet for Quick Search & Add
+- Disk space cards now display exact % free alongside free capacity
+- Expanded Jellyfin Pulse sheet showing active user, client/device, and playback progress
+- Local JSON config backup export/import (zero cloud)
+- Pull-to-refresh on Cockpit and Queue screens
+- Release notes preview inside the Updates card & proper v1.x.x latest release tagging
+- Jellyfin MediaBrowser auth header, auto http:// URL scheme, and inline error reporting

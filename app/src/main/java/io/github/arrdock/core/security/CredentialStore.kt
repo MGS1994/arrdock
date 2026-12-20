@@ -9,8 +9,16 @@ import io.github.arrdock.core.model.ServiceType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+
+@Serializable
+private data class BackupPayload(
+    val version: Int = 1,
+    val pollingIntervalSeconds: Int = 5,
+    val services: List<ServiceConfig> = emptyList()
+)
 
 interface CredentialStore {
     val configs: StateFlow<Map<ServiceType, ServiceConfig>>
@@ -19,6 +27,8 @@ interface CredentialStore {
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
     fun setPollingIntervalSeconds(seconds: Int)
+    fun exportJson(): String
+    fun importJson(raw: String): Result<Int>
     fun clearAll()
 }
 
@@ -51,6 +61,22 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         val clamped = seconds.coerceIn(0, 60) // 0 = manual only
         prefs.edit().putInt(KEY_POLL_SECONDS, clamped).apply()
         _pollingIntervalSeconds.value = clamped
+    }
+
+    override fun exportJson(): String {
+        val payload = BackupPayload(
+            version = 1,
+            pollingIntervalSeconds = _pollingIntervalSeconds.value,
+            services = ServiceType.entries.map { getConfig(it) }
+        )
+        return Json { prettyPrint = true }.encodeToString(payload)
+    }
+
+    override fun importJson(raw: String): Result<Int> = runCatching {
+        val payload = json.decodeFromString<BackupPayload>(raw)
+        payload.services.forEach { saveConfig(it) }
+        setPollingIntervalSeconds(payload.pollingIntervalSeconds)
+        payload.services.count { it.baseUrl.isNotBlank() }
     }
 
     override fun clearAll() {
