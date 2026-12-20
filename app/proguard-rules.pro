@@ -15,3 +15,6 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class io.github.arrdock.core.update.**$$serializer { *; }
+
+# Compile-only Error Prone annotations referenced by Tink (via security-crypto)
+-dontwarn com.google.errorprone.annotations.**
