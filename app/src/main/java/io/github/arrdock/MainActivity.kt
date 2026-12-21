@@ -42,8 +42,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTheme
@@ -91,6 +96,33 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val configs by vm.configs.collectAsState()
     val pollingSeconds by vm.pollingSeconds.collectAsState()
     val autoCheckUpdates by vm.autoCheckUpdates.collectAsState()
+    val appLockEnabled by vm.appLockEnabled.collectAsState()
+    val torrentDetails by vm.torrentDetails.collectAsState()
+    val isLoadingTorrentDetails by vm.isLoadingTorrentDetails.collectAsState()
+
+    var isUnlocked by remember { mutableStateOf(false) }
+    val unlockLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            isUnlocked = true
+        }
+    }
+
+    LaunchedEffect(appLockEnabled) {
+        if (!appLockEnabled) {
+            isUnlocked = true
+        } else if (!isUnlocked) {
+            val km = context.getSystemService(KeyguardManager::class.java)
+            @Suppress("DEPRECATION")
+            val intent = km?.createConfirmDeviceCredentialIntent("Unlock ArrDock", "Verify identity to open your vault")
+            if (intent != null) {
+                unlockLauncher.launch(intent)
+            } else {
+                isUnlocked = true
+            }
+        }
+    }
 
     val seriesList by vm.seriesList.collectAsState()
     val moviesList by vm.moviesList.collectAsState()
@@ -162,6 +194,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onToggleAltSpeed = vm::toggleAltSpeed,
                 onToggleTorrentPause = vm::toggleTorrentPause,
                 onRemoveQueueWarning = vm::removeQueueWarning,
+                onScanJellyfin = vm::scanJellyfinLibrary,
+                onTestProwlarr = vm::testAllProwlarrIndexers,
                 onOpenServiceSetup = { service ->
                     focusService = service
                     activeTab = ArrDockTab.SETTINGS
@@ -171,14 +205,25 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
             )
             ArrDockTab.QUEUE -> QueueScreen(
                 torrents = snapshot.torrents,
+                isConfigured = (configs[ServiceType.QBITTORRENT]?.isConfigured == true),
                 allPaused = snapshot.transfer.allPaused,
                 isManualRefreshing = isQueueRefreshing,
+                torrentDetails = torrentDetails,
+                isLoadingTorrentDetails = isLoadingTorrentDetails,
                 onRefresh = vm::refreshQueueOnly,
+                onConfigureQbit = {
+                    focusService = ServiceType.QBITTORRENT
+                    activeTab = ArrDockTab.SETTINGS
+                },
                 onTogglePauseAll = vm::togglePauseAll,
                 onReannounceStalled = vm::reannounceStalled,
                 onTogglePause = vm::toggleTorrentPause,
                 onReannounce = vm::reannounceTorrent,
                 onDelete = vm::deleteTorrent,
+                onOpenTorrentDetails = vm::loadTorrentDetails,
+                onDismissTorrentDetails = vm::clearTorrentDetails,
+                onToggleSequential = vm::toggleTorrentSequential,
+                onSetDlLimit = vm::setTorrentDlLimit,
                 modifier = mod
             )
             ArrDockTab.LIBRARY -> LibraryScreen(
@@ -224,6 +269,12 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onSearchMedia = vm::searchMedia,
                 onRequestAddOptions = vm::loadAddOptions,
                 onConfirmAdd = vm::confirmAdd,
+                onConfigureService = { svc ->
+                    focusService = svc
+                    activeTab = ArrDockTab.SETTINGS
+                },
+                onUpdateSeriesProfile = vm::updateSeriesProfile,
+                onUpdateMovieProfile = vm::updateMovieProfile,
                 modifier = mod
             )
             ArrDockTab.SETTINGS -> SettingsScreen(
@@ -231,6 +282,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 health = snapshot.health,
                 pollingSeconds = pollingSeconds,
                 autoCheckUpdates = autoCheckUpdates,
+                appLockEnabled = appLockEnabled,
                 updateInfo = updateInfo,
                 updateStatus = updateStatus,
                 updateProgress = updateProgress,
@@ -242,6 +294,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onClearTestResult = vm::clearTestResult,
                 onSetPollingSeconds = vm::setPollingSeconds,
                 onSetAutoCheckUpdates = vm::setAutoCheckUpdates,
+                onSetAppLockEnabled = vm::setAppLockEnabled,
                 onCheckUpdate = vm::checkForUpdate,
                 onInstallUpdate = vm::installUpdate,
                 onExportConfig = vm::exportConfigJson,

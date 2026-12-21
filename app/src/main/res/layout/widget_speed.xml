@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:letterSpacing="0.08"
+            android:text="ARRDOCK"
+            android:textColor="#FF22D3EE"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_dl_speed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="↓ 0 B/s"
+            android:textColor="#FFF1F5F9"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_ul_speed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="↑ 0 B/s"
+            android:textColor="#FF10B981"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_alt_btn"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="#2622D3EE"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="6dp"
+        android:text="ALT"
+        android:textColor="#FF22D3EE"
+        android:textSize="10sp"
+        android:textStyle="bold" />
+</LinearLayout>

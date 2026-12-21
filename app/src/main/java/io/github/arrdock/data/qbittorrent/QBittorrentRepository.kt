@@ -3,7 +3,9 @@ package io.github.arrdock.data.qbittorrent
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.model.TorrentDetails
 import io.github.arrdock.core.model.TorrentItem
+import io.github.arrdock.core.model.TorrentTrackerInfo
 import io.github.arrdock.core.model.TransferSummary
 import io.github.arrdock.core.network.ApiResult
 import io.github.arrdock.core.network.NetworkFactory
@@ -270,6 +272,85 @@ class QBittorrentRepository {
                 is ApiResult.Error -> res
             }
         }
+
+    suspend fun getTorrentDetails(config: ServiceConfig, hash: String): ApiResult<TorrentDetails> =
+        withContext(Dispatchers.IO) {
+            val props = when (val res = getWithAuth(config, "/api/v2/torrents/properties?hash=$hash")) {
+                is ApiResult.Success -> runCatching { json.decodeFromString<QBitPropsDto>(res.data) }.getOrNull()
+                is ApiResult.Error -> return@withContext res
+            }
+            val trackers = when (val res = getWithAuth(config, "/api/v2/torrents/trackers?hash=$hash")) {
+                is ApiResult.Success -> runCatching {
+                    json.decodeFromString<List<QBitTrackerDto>>(res.data)
+                        .filter { it.url.startsWith("http", ignoreCase = true) || it.url.startsWith("udp", ignoreCase = true) }
+                        .take(10)
+                        .map {
+                            TorrentTrackerInfo(
+                                url = it.url,
+                                status = when (it.status) {
+                                    2 -> "Working"
+                                    3 -> "Updating"
+                                    4 -> "Error"
+                                    else -> "Disabled"
+                                },
+                                peers = it.numPeers.coerceAtLeast(0)
+                            )
+                        }
+                }.getOrDefault(emptyList())
+                is ApiResult.Error -> emptyList()
+            }
+            val info = when (val res = getWithAuth(config, "/api/v2/torrents/info?hashes=$hash")) {
+                is ApiResult.Success -> runCatching { json.decodeFromString<List<QBitSeqDto>>(res.data).firstOrNull() }.getOrNull()
+                is ApiResult.Error -> null
+            }
+            ApiResult.Success(
+                TorrentDetails(
+                    hash = hash,
+                    dlLimitBytesPerSec = props?.dlLimit ?: 0L,
+                    ulLimitBytesPerSec = props?.upLimit ?: 0L,
+                    sequentialDownload = info?.seqDl == true,
+                    trackers = trackers
+                )
+            )
+        }
+
+    suspend fun toggleSequentialDownload(config: ServiceConfig, hash: String): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(config, "/api/v2/torrents/toggleSequentialDownload", mapOf("hashes" to hash))) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun setTorrentDlLimit(config: ServiceConfig, hash: String, limitBytesPerSec: Long): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(
+                config,
+                "/api/v2/torrents/setDownloadLimit",
+                mapOf("hashes" to hash, "limit" to limitBytesPerSec.coerceAtLeast(0L).toString())
+            )) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    @Serializable
+    private data class QBitPropsDto(
+        @SerialName("dl_limit") val dlLimit: Long = 0L,
+        @SerialName("up_limit") val upLimit: Long = 0L
+    )
+
+    @Serializable
+    private data class QBitSeqDto(
+        @SerialName("seq_dl") val seqDl: Boolean = false
+    )
+
+    @Serializable
+    private data class QBitTrackerDto(
+        val url: String = "",
+        val status: Int = 0,
+        @SerialName("num_peers") val numPeers: Int = 0
+    )
 
     @Serializable
     private data class QBitTransferInfoDto(

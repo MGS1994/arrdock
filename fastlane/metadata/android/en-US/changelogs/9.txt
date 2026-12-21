@@ -1,0 +1,12 @@
+ArrDock v1.6.0
+- Auto-switch LAN <-> Tailscale on Wi-Fi/Cellular/VPN network changes (ConnectivityManager.NetworkCallback)
+- Optional AES-256-GCM passphrase-encrypted JSON config backups
+- Subtle haptic feedback on 1-tap controls (Pause/Resume, Alt-Speed, Grab, Delete)
+- In-place Configure buttons on empty Queue & Library states
+- Home-screen 2x1 Obsidian Bento Speed & Alt-Speed toggle widget
+- Torrent Details Sheet in Queue (peers, trackers, Sequential Download toggle, speed limit)
+- Jellyfin Direct Play / Transcoding badge & 1-tap Scan Library button
+- Optional Prowlarr Indexer Health card with 1-tap Test All
+- Change Quality Profile right inside Show & Movie Details sheets
+- Optional Biometric / Device Credential App Lock toggle in Settings
+- Monitor Mode Picker when adding Sonarr shows (All, Future, Missing, Existing, Recent, Pilot, First/Last Season, Specials, None) + search-on-add toggle

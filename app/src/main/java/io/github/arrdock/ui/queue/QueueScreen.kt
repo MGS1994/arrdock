@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -29,7 +30,9 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -40,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,6 +55,7 @@ import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.design.TabularText
 import io.github.arrdock.core.model.Formatters
+import io.github.arrdock.core.model.TorrentDetails
 import io.github.arrdock.core.model.TorrentItem
 
 private enum class QueueFilter(val label: String) {
@@ -73,20 +79,30 @@ private enum class QueueSort(val label: String) {
 @Composable
 fun QueueScreen(
     torrents: List<TorrentItem>,
+    isConfigured: Boolean = true,
     allPaused: Boolean = false,
     isManualRefreshing: Boolean = false,
+    torrentDetails: TorrentDetails? = null,
+    isLoadingTorrentDetails: Boolean = false,
     onRefresh: () -> Unit = {},
+    onConfigureQbit: () -> Unit = {},
     onTogglePauseAll: () -> Unit = {},
     onReannounceStalled: () -> Unit = {},
     onTogglePause: (TorrentItem) -> Unit,
     onReannounce: (TorrentItem) -> Unit,
     onDelete: (TorrentItem, Boolean) -> Unit,
+    onOpenTorrentDetails: (TorrentItem) -> Unit = {},
+    onDismissTorrentDetails: () -> Unit = {},
+    onToggleSequential: (String) -> Unit = {},
+    onSetDlLimit: (String, Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     var filter by remember { mutableStateOf(QueueFilter.ALL) }
     var sort by remember { mutableStateOf(QueueSort.SPEED) }
     var searchQuery by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<TorrentItem?>(null) }
+    var selectedTorrent by remember { mutableStateOf<TorrentItem?>(null) }
 
     val stalledCount = remember(torrents) { torrents.count { it.isStalled } }
 
@@ -210,7 +226,26 @@ fun QueueScreen(
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize()
         ) {
-            if (filtered.isEmpty()) {
+            if (!isConfigured) {
+                BentoCard(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
+                    Text(
+                        text = "qBittorrent is not configured yet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ObsidianTokens.TextSecondary
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    FilledTonalButton(
+                        onClick = onConfigureQbit,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CyanDim,
+                            contentColor = ObsidianTokens.Cyan
+                        )
+                    ) {
+                        Text("Configure qBittorrent", fontSize = 12.sp)
+                    }
+                }
+            } else if (filtered.isEmpty()) {
                 BentoCard(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
                     Text(
                         text = if (searchQuery.isNotBlank()) "No torrents match \"$searchQuery\"."
@@ -236,7 +271,12 @@ fun QueueScreen(
                             torrent.progress >= 1f -> ObsidianTokens.Emerald
                             else -> ObsidianTokens.Cyan
                         }
-                        BentoCard {
+                        BentoCard(
+                            onClick = {
+                                selectedTorrent = torrent
+                                onOpenTorrentDetails(torrent)
+                            }
+                        ) {
                             Text(
                                 text = torrent.name,
                                 style = MaterialTheme.typography.titleSmall,
@@ -311,6 +351,7 @@ fun QueueScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onDelete(item, false)
                     pendingDelete = null
                 }) {
@@ -319,6 +360,7 @@ fun QueueScreen(
             },
             dismissButton = {
                 TextButton(onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                     onDelete(item, true)
                     pendingDelete = null
                 }) {
@@ -326,5 +368,82 @@ fun QueueScreen(
                 }
             }
         )
+    }
+
+    selectedTorrent?.let { item ->
+        val details = torrentDetails?.takeIf { it.hash == item.hash }
+        ModalBottomSheet(
+            onDismissRequest = {
+                selectedTorrent = null
+                onDismissTorrentDetails()
+            },
+            containerColor = ObsidianTokens.CardSurfaceSolid
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(item.name, style = MaterialTheme.typography.titleMedium, color = ObsidianTokens.TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                TabularText(
+                    text = "${(item.progress * 100).toInt()}% • ${Formatters.bytes(item.sizeBytes)} • Seeds ${item.seeds} • Peers ${item.leechers} • Ratio ${String.format("%.2f", item.ratio)}",
+                    style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
+                )
+                if (isLoadingTorrentDetails) {
+                    CircularProgressIndicator(color = ObsidianTokens.Cyan)
+                } else if (details != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Sequential download", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary)
+                        Switch(
+                            checked = details.sequentialDownload,
+                            onCheckedChange = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleSequential(item.hash)
+                            }
+                        )
+                    }
+                    Text("DOWNLOAD LIMIT", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0L to "Unlimited", 512 * 1024L to "512 KB/s", 2 * 1024 * 1024L to "2 MB/s", 5 * 1024 * 1024L to "5 MB/s").forEach { (limit, label) ->
+                            FilterChip(
+                                selected = details.dlLimitBytesPerSec == limit,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSetDlLimit(item.hash, limit)
+                                },
+                                label = { Text(label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ObsidianTokens.CyanDim,
+                                    selectedLabelColor = ObsidianTokens.Cyan,
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextSecondary
+                                )
+                            )
+                        }
+                    }
+                    if (details.trackers.isNotEmpty()) {
+                        Text("TRACKERS", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                        details.trackers.take(5).forEach { t ->
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(t.url, style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                TabularText(
+                                    text = "${t.status} • ${t.peers}p",
+                                    style = TextStyle(
+                                        fontSize = 10.sp,
+                                        color = if (t.status == "Working") ObsidianTokens.Emerald else ObsidianTokens.Amber
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

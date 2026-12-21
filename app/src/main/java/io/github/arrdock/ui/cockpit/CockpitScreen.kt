@@ -46,6 +46,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,10 +81,13 @@ fun CockpitScreen(
     onToggleAltSpeed: () -> Unit,
     onToggleTorrentPause: (TorrentItem) -> Unit,
     onRemoveQueueWarning: (ArrQueueWarning) -> Unit = {},
+    onScanJellyfin: () -> Unit = {},
+    onTestProwlarr: () -> Unit = {},
     onOpenServiceSetup: (ServiceType) -> Unit,
     onOpenQueue: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     val hasAnyConfigured = snapshot.health.values.any { it.configured }
     val onlineCount = snapshot.health.values.count { it.online }
     val configuredCount = snapshot.health.values.count { it.configured }
@@ -220,7 +225,10 @@ fun CockpitScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val pauseAll = !snapshot.transfer.allPaused
                             Surface(
-                                onClick = onTogglePauseAll,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTogglePauseAll()
+                                },
                                 modifier = Modifier.height(34.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (pauseAll) ObsidianTokens.CyanDim else ObsidianTokens.EmeraldDim,
@@ -250,7 +258,10 @@ fun CockpitScreen(
                             }
 
                             Surface(
-                                onClick = onToggleAltSpeed,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleAltSpeed()
+                                },
                                 modifier = Modifier.height(34.dp),
                                 shape = RoundedCornerShape(10.dp),
                                 color = if (altActive) ObsidianTokens.AmberDim else ObsidianTokens.Surface,
@@ -554,6 +565,57 @@ fun CockpitScreen(
                 }
             }
 
+            // Optional Prowlarr Indexer Health Card
+            if (snapshot.health[ServiceType.PROWLARR]?.configured == true) {
+                item {
+                    val pr = snapshot.prowlarrHealth
+                    val accent = if (pr.failingNames.isEmpty()) ObsidianTokens.Emerald else ObsidianTokens.Amber
+                    BentoCard(accentGlow = if (pr.failingNames.isNotEmpty()) accent else null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("PROWLARR INDEXERS", style = MaterialTheme.typography.labelSmall, color = accent)
+                                Spacer(Modifier.height(4.dp))
+                                TabularText(
+                                    text = "${pr.healthyIndexers}/${pr.totalIndexers} healthy" +
+                                        if (pr.failingNames.isNotEmpty()) " • ${pr.failingNames.size} failing" else "",
+                                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.TextPrimary)
+                                )
+                                if (pr.failingNames.isNotEmpty()) {
+                                    Text(
+                                        text = pr.failingNames.joinToString(", "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianTokens.Amber,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTestProwlarr()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = accent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = "Test All",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Live Queue Preview
             item {
                 BentoCard(onClick = onOpenQueue) {
@@ -584,13 +646,24 @@ fun CockpitScreen(
     }
 
     if (showJellyfinSheet) {
-        JellyfinDetailsSheet(pulse = snapshot.jellyfinPulse, onDismiss = { showJellyfinSheet = false })
+        JellyfinDetailsSheet(
+            pulse = snapshot.jellyfinPulse,
+            onScanLibrary = {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onScanJellyfin()
+            },
+            onDismiss = { showJellyfinSheet = false }
+        )
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun JellyfinDetailsSheet(pulse: JellyfinPulse, onDismiss: () -> Unit) {
+private fun JellyfinDetailsSheet(
+    pulse: JellyfinPulse,
+    onScanLibrary: () -> Unit,
+    onDismiss: () -> Unit
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
         Column(
             modifier = Modifier
@@ -599,7 +672,27 @@ private fun JellyfinDetailsSheet(pulse: JellyfinPulse, onDismiss: () -> Unit) {
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Jellyfin Pulse", style = MaterialTheme.typography.headlineSmall, color = ObsidianTokens.TextPrimary)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Jellyfin Pulse", style = MaterialTheme.typography.headlineSmall, color = ObsidianTokens.TextPrimary)
+                Surface(
+                    onClick = onScanLibrary,
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianTokens.VioletDim,
+                    border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.35f))
+                ) {
+                    Text(
+                        text = "Scan Library",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ObsidianTokens.Violet,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
             TabularText(
                 text = "${pulse.movieCount} Movies • ${pulse.seriesCount} Series • ${pulse.episodeCount} Episodes",
                 style = TextStyle(fontSize = 12.sp, color = ObsidianTokens.TextSecondary)
@@ -634,7 +727,10 @@ private fun JellyfinDetailsSheet(pulse: JellyfinPulse, onDismiss: () -> Unit) {
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${session.userName} • ${session.client} (${session.deviceName})",
+                            text = buildString {
+                                append("${session.userName} • ${session.client} (${session.deviceName})")
+                                if (!session.playMethod.isNullOrBlank()) append(" • ${session.playMethod}")
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianTokens.TextSecondary,
                             maxLines = 1,

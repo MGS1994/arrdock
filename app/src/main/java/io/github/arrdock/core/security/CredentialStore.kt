@@ -24,13 +24,15 @@ interface CredentialStore {
     val configs: StateFlow<Map<ServiceType, ServiceConfig>>
     val pollingIntervalSeconds: StateFlow<Int>
     val autoCheckUpdates: StateFlow<Boolean>
+    val appLockEnabled: StateFlow<Boolean>
 
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
     fun setPollingIntervalSeconds(seconds: Int)
     fun setAutoCheckUpdates(enabled: Boolean)
-    fun exportJson(): String
-    fun importJson(raw: String): Result<Int>
+    fun setAppLockEnabled(enabled: Boolean)
+    fun exportJson(passphrase: String? = null): String
+    fun importJson(raw: String, passphrase: String? = null): Result<Int>
     fun getLastProfileId(type: ServiceType): Int?
     fun getLastRootFolder(type: ServiceType): String?
     fun saveLastAddSelection(type: ServiceType, profileId: Int, rootFolderPath: String)
@@ -56,6 +58,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     private val _autoCheckUpdates = MutableStateFlow(prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true))
     override val autoCheckUpdates: StateFlow<Boolean> = _autoCheckUpdates.asStateFlow()
 
+    private val _appLockEnabled = MutableStateFlow(prefs.getBoolean(KEY_APP_LOCK, false))
+    override val appLockEnabled: StateFlow<Boolean> = _appLockEnabled.asStateFlow()
+
     override fun getConfig(type: ServiceType): ServiceConfig =
         _configs.value[type] ?: ServiceConfig(type = type)
 
@@ -77,20 +82,36 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _autoCheckUpdates.value = enabled
     }
 
-    override fun exportJson(): String {
+    override fun setAppLockEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_APP_LOCK, enabled).commit()
+        _appLockEnabled.value = enabled
+    }
+
+    override fun exportJson(passphrase: String?): String {
         val payload = BackupPayload(
             version = 1,
             pollingIntervalSeconds = _pollingIntervalSeconds.value,
             services = ServiceType.entries.map { getConfig(it) }
         )
-        return Json { prettyPrint = true }.encodeToString(payload)
+        val plain = Json { prettyPrint = true }.encodeToString(payload)
+        return if (!passphrase.isNullOrBlank()) {
+            BackupCrypto.encrypt(plain, passphrase)
+        } else {
+            plain
+        }
     }
 
-    override fun importJson(raw: String): Result<Int> = runCatching {
-        val payload = json.decodeFromString<BackupPayload>(raw)
+    override fun importJson(raw: String, passphrase: String?): Result<Int> = runCatching {
+        val decoded = if (BackupCrypto.isEncrypted(raw)) {
+            require(!passphrase.isNullOrBlank()) { "Passphrase required for encrypted backup" }
+            BackupCrypto.decrypt(raw, passphrase)
+        } else {
+            raw
+        }
+        val payload = json.decodeFromString<BackupPayload>(decoded)
         payload.services.forEach { saveConfig(it) }
         setPollingIntervalSeconds(payload.pollingIntervalSeconds)
-        payload.services.count { it.baseUrl.isNotBlank() }
+        payload.services.count { it.baseUrl.isNotBlank() || it.remoteBaseUrl.isNotBlank() }
     }
 
     override fun getLastProfileId(type: ServiceType): Int? {
@@ -131,6 +152,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val PREFS_FILE = "arrdock_secure_vault"
         private const val KEY_POLL_SECONDS = "poll_interval_seconds"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_APP_LOCK = "app_lock_enabled"
 
         private fun createEncryptedPrefs(context: Context): SharedPreferences {
             val masterKey = MasterKey.Builder(context)

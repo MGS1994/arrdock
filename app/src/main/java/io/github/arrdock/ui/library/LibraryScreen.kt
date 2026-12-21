@@ -81,6 +81,7 @@ import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.ReleaseCandidate
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeriesEpisode
+import io.github.arrdock.core.model.SeriesMonitorMode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.ui.search.SearchAddScreen
@@ -157,7 +158,10 @@ fun LibraryScreen(
     onSelectSearchType: (ServiceType) -> Unit,
     onSearchMedia: (String) -> Unit,
     onRequestAddOptions: (ServiceType) -> Unit,
-    onConfirmAdd: (MediaSearchResult, Int, String) -> Unit,
+    onConfirmAdd: (MediaSearchResult, Int, String, SeriesMonitorMode, Boolean) -> Unit,
+    onConfigureService: (ServiceType) -> Unit = {},
+    onUpdateSeriesProfile: (LibrarySeries, Int) -> Unit = { _, _ -> },
+    onUpdateMovieProfile: (LibraryMovie, Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var tab by remember { mutableStateOf(LibraryTab.SERIES) }
@@ -315,7 +319,11 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     if (!sonarrConfig.isConfigured) {
-                        EmptyLibraryCard("Sonarr is not configured yet. Set it up in Settings to browse your series.")
+                        EmptyLibraryCard(
+                            message = "Sonarr is not configured yet. Set it up to browse your series.",
+                            actionLabel = "Configure Sonarr",
+                            onAction = { onConfigureService(ServiceType.SONARR) }
+                        )
                     } else if (filtered.isEmpty()) {
                         EmptyLibraryCard("No series match your filter.")
                     } else if (isGridView) {
@@ -410,7 +418,11 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     if (!radarrConfig.isConfigured) {
-                        EmptyLibraryCard("Radarr is not configured yet. Set it up in Settings to browse your movies.")
+                        EmptyLibraryCard(
+                            message = "Radarr is not configured yet. Set it up to browse your movies.",
+                            actionLabel = "Configure Radarr",
+                            onAction = { onConfigureService(ServiceType.RADARR) }
+                        )
                     } else if (filtered.isEmpty()) {
                         EmptyLibraryCard("No movies match your filter.")
                     } else if (isGridView) {
@@ -556,9 +568,30 @@ private fun LibraryControlsBar(
 }
 
 @Composable
-private fun EmptyLibraryCard(message: String) {
+private fun EmptyLibraryCard(
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
     BentoCard(modifier = Modifier.padding(ObsidianTokens.ScreenPadding)) {
         Text(text = message, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextSecondary)
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Spacer(Modifier.height(10.dp))
+            Surface(
+                onClick = onAction,
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianTokens.CyanDim,
+                border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = actionLabel,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = ObsidianTokens.Cyan,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
     }
 }
 

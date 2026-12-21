@@ -7,7 +7,22 @@ enum class ServiceType(val label: String, val defaultPort: Int) {
     SONARR("Sonarr", 8989),
     RADARR("Radarr", 7878),
     QBITTORRENT("qBittorrent", 8080),
-    JELLYFIN("Jellyfin", 8096)
+    JELLYFIN("Jellyfin", 8096),
+    PROWLARR("Prowlarr", 9696)
+}
+
+enum class SeriesMonitorMode(val apiValue: String, val label: String) {
+    ALL("all", "All Episodes"),
+    FUTURE("future", "Future Episodes"),
+    MISSING("missing", "Missing Episodes"),
+    EXISTING("existing", "Existing Episodes"),
+    RECENT("recent", "Recent Episodes"),
+    PILOT("pilot", "Pilot Episode"),
+    FIRST_SEASON("firstSeason", "First Season"),
+    LAST_SEASON("lastSeason", "Last Season"),
+    MONITOR_SPECIALS("monitorSpecials", "Monitor Specials"),
+    UNMONITOR_SPECIALS("unmonitorSpecials", "Unmonitor Specials"),
+    NONE("none", "None")
 }
 
 @Serializable
@@ -152,7 +167,28 @@ data class JellyfinSessionInfo(
     val deviceName: String,
     val client: String,
     val progress: Float?,
-    val isPaused: Boolean
+    val isPaused: Boolean,
+    val playMethod: String? = null
+)
+
+data class ProwlarrHealth(
+    val totalIndexers: Int = 0,
+    val healthyIndexers: Int = 0,
+    val failingNames: List<String> = emptyList()
+)
+
+data class TorrentTrackerInfo(
+    val url: String,
+    val status: String,
+    val peers: Int
+)
+
+data class TorrentDetails(
+    val hash: String,
+    val dlLimitBytesPerSec: Long,
+    val ulLimitBytesPerSec: Long,
+    val sequentialDownload: Boolean,
+    val trackers: List<TorrentTrackerInfo>
 )
 
 data class JellyfinRecentItem(

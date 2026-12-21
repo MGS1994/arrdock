@@ -54,6 +54,7 @@ fun SettingsScreen(
     health: Map<ServiceType, ServiceHealth> = emptyMap(),
     pollingSeconds: Int,
     autoCheckUpdates: Boolean = true,
+    appLockEnabled: Boolean = false,
     updateInfo: UpdateInfo?,
     updateStatus: String?,
     updateProgress: Float?,
@@ -65,10 +66,11 @@ fun SettingsScreen(
     onClearTestResult: () -> Unit,
     onSetPollingSeconds: (Int) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit = {},
+    onSetAppLockEnabled: (Boolean) -> Unit = {},
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (UpdateInfo) -> Unit,
-    onExportConfig: () -> String,
-    onImportConfig: (String) -> Unit,
+    onExportConfig: (String?) -> String,
+    onImportConfig: (String, String?) -> Unit,
     onClearPosterCache: () -> Unit = {},
     onWipeAllData: () -> Unit,
     focusService: ServiceType? = null,
@@ -77,6 +79,8 @@ fun SettingsScreen(
     val context = LocalContext.current
     var editingService by remember(focusService) { mutableStateOf(focusService) }
     var confirmWipe by remember { mutableStateOf(false) }
+    var backupPassphrase by remember { mutableStateOf("") }
+    var showPassphraseDialog by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -84,7 +88,7 @@ fun SettingsScreen(
         if (uri != null) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(onExportConfig().toByteArray(Charsets.UTF_8))
+                    out.write(onExportConfig(backupPassphrase.ifBlank { null }).toByteArray(Charsets.UTF_8))
                 }
             }
         }
@@ -96,7 +100,7 @@ fun SettingsScreen(
         if (uri != null) {
             runCatching {
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    onImportConfig(input.bufferedReader().readText())
+                    onImportConfig(input.bufferedReader().readText(), backupPassphrase.ifBlank { null })
                 }
             }
         }
@@ -219,7 +223,7 @@ fun SettingsScreen(
                             contentColor = ObsidianTokens.Cyan
                         )
                     ) {
-                        Text("Export JSON", fontSize = 12.sp)
+                        Text("Export", fontSize = 12.sp)
                     }
                     FilledTonalButton(
                         onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
@@ -229,7 +233,17 @@ fun SettingsScreen(
                             contentColor = ObsidianTokens.TextPrimary
                         )
                     ) {
-                        Text("Import JSON", fontSize = 12.sp)
+                        Text("Import", fontSize = 12.sp)
+                    }
+                    FilledTonalButton(
+                        onClick = { showPassphraseDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = if (backupPassphrase.isNotBlank()) ObsidianTokens.EmeraldDim else ObsidianTokens.CardSurfaceSolid,
+                            contentColor = if (backupPassphrase.isNotBlank()) ObsidianTokens.Emerald else ObsidianTokens.TextSecondary
+                        )
+                    ) {
+                        Text(if (backupPassphrase.isNotBlank()) "Locked" else "Key", fontSize = 12.sp)
                     }
                     FilledTonalButton(
                         onClick = onClearPosterCache,
@@ -239,7 +253,7 @@ fun SettingsScreen(
                             contentColor = ObsidianTokens.TextSecondary
                         )
                     ) {
-                        Text("Clear Posters", fontSize = 12.sp)
+                        Text("Posters", fontSize = 12.sp)
                     }
                 }
             }
@@ -336,13 +350,25 @@ fun SettingsScreen(
             }
         }
 
-        // Privacy & License
+        // Privacy, Security & License
         item {
             BentoCard {
-                Text("PRIVACY & LICENSE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextSecondary)
+                Text("PRIVACY & SECURITY", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextSecondary)
                 Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Biometric / Device Lock", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary)
+                        Text("Require fingerprint, face, or PIN on open", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    }
+                    Switch(checked = appLockEnabled, onCheckedChange = onSetAppLockEnabled)
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "MIT License • Open Source • No analytics, crash reporting, or cloud sync.",
+                    text = "MIT License • Open Source • Zero telemetry, analytics, or cloud sync.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ObsidianTokens.TextSecondary
                 )
@@ -352,6 +378,36 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showPassphraseDialog) {
+        AlertDialog(
+            onDismissRequest = { showPassphraseDialog = false },
+            containerColor = ObsidianTokens.CardSurfaceSolid,
+            title = { Text("Backup Passphrase", color = ObsidianTokens.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Optional AES-256-GCM passphrase used when exporting or importing backups. Leave empty for plain JSON.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianTokens.TextSecondary
+                    )
+                    OutlinedTextField(
+                        value = backupPassphrase,
+                        onValueChange = { backupPassphrase = it },
+                        label = { Text("Passphrase") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPassphraseDialog = false }) {
+                    Text("Done", color = ObsidianTokens.Cyan, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        )
     }
 
     editingService?.let { type ->

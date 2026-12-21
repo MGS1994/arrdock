@@ -114,7 +114,8 @@ class JellyfinRepository {
                 deviceName = s.deviceName.orEmpty().ifBlank { "Device" },
                 client = s.client.orEmpty().ifBlank { "Jellyfin" },
                 progress = progress,
-                isPaused = s.playState?.isPaused == true
+                isPaused = s.playState?.isPaused == true,
+                playMethod = s.playState?.playMethod
             )
         }
         val latest = when (val res = get(config, "/Items/Latest?Limit=5&Fields=ProductionYear")) {
@@ -141,6 +142,37 @@ class JellyfinRepository {
             sessions = activeSessions,
             recentlyAdded = latest
         )
+    }
+
+    suspend fun scanLibrary(config: ServiceConfig): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("Jellyfin is not configured")
+        val urls = NetworkFactory.orderedUrls(ServiceType.JELLYFIN.name, config.candidateUrls())
+        val connectTimeout = if (urls.size > 1) 2L else 10L
+        var lastError: ApiResult.Error = ApiResult.Error("Network error")
+        for (base in urls) {
+            val res = runCatching {
+                val client = NetworkFactory.createClient(config.allowSelfSignedTls, 10L, connectTimeout)
+                val req = Request.Builder()
+                    .url("$base/Library/Refresh")
+                    .addHeader(
+                        "Authorization",
+                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.6.0\", Token=\"${config.apiKey}\""
+                    )
+                    .addHeader("X-Emby-Token", config.apiKey)
+                    .post(okhttp3.RequestBody.create(null, ByteArray(0)))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) ApiResult.Success(Unit)
+                    else ApiResult.Error("Jellyfin HTTP ${resp.code}", resp.code)
+                }
+            }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
+            if (res is ApiResult.Success) {
+                NetworkFactory.markWorkingUrl(ServiceType.JELLYFIN.name, base)
+                return@withContext res
+            }
+            lastError = res as ApiResult.Error
+        }
+        lastError
     }
 
     @Serializable
@@ -182,6 +214,7 @@ class JellyfinRepository {
     @Serializable
     private data class JellyfinPlayStateDto(
         @SerialName("PositionTicks") val positionTicks: Long? = null,
-        @SerialName("IsPaused") val isPaused: Boolean = false
+        @SerialName("IsPaused") val isPaused: Boolean = false,
+        @SerialName("PlayMethod") val playMethod: String? = null
     )
 }

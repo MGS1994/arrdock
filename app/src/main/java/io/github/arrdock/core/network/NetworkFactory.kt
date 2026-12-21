@@ -71,6 +71,10 @@ object NetworkFactory {
         lastWorkingUrl.remove(cacheKey)
     }
 
+    fun clearAllWorkingUrls() {
+        lastWorkingUrl.clear()
+    }
+
     private val baseStandardClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .cookieJar(sharedCookieJar)

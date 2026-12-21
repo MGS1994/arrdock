@@ -31,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +55,7 @@ import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.RootFolder
+import io.github.arrdock.core.model.SeriesMonitorMode
 import io.github.arrdock.core.model.ServiceType
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -70,9 +74,10 @@ fun SearchAddScreen(
     onSelectType: (ServiceType) -> Unit,
     onSearch: (String) -> Unit,
     onRequestAddOptions: (ServiceType) -> Unit,
-    onConfirmAdd: (MediaSearchResult, Int, String) -> Unit,
+    onConfirmAdd: (MediaSearchResult, Int, String, SeriesMonitorMode, Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptics = LocalHapticFeedback.current
     var query by remember { mutableStateOf("") }
     var pendingItem by remember { mutableStateOf<MediaSearchResult?>(null) }
 
@@ -225,6 +230,8 @@ fun SearchAddScreen(
                     ?: addFolders.firstOrNull()?.path
             )
         }
+        var selectedMonitorMode by remember { mutableStateOf(SeriesMonitorMode.ALL) }
+        var searchOnAdd by remember { mutableStateOf(true) }
 
         ModalBottomSheet(
             onDismissRequest = { pendingItem = null },
@@ -304,12 +311,48 @@ fun SearchAddScreen(
                         }
                     }
 
+                    if (item.type == ServiceType.SONARR) {
+                        Text("MONITOR MODE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            SeriesMonitorMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = selectedMonitorMode == mode,
+                                    onClick = { selectedMonitorMode = mode },
+                                    label = { Text(mode.label, fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ObsidianTokens.VioletDim,
+                                        selectedLabelColor = ObsidianTokens.Violet,
+                                        containerColor = ObsidianTokens.Surface,
+                                        labelColor = ObsidianTokens.TextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Start search immediately on add",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ObsidianTokens.TextPrimary
+                        )
+                        Switch(checked = searchOnAdd, onCheckedChange = { searchOnAdd = it })
+                    }
+
                     FilledTonalButton(
                         onClick = {
                             val pid = selectedProfileId
                             val path = selectedFolder
                             if (pid != null && path != null) {
-                                onConfirmAdd(item, pid, path)
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onConfirmAdd(item, pid, path, selectedMonitorMode, searchOnAdd)
                                 pendingItem = null
                             }
                         },

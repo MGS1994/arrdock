@@ -9,6 +9,7 @@ import io.github.arrdock.core.update.AppUpdater
 import io.github.arrdock.data.aggregate.CockpitAggregator
 import io.github.arrdock.data.arr.ArrRepository
 import io.github.arrdock.data.jellyfin.JellyfinRepository
+import io.github.arrdock.data.prowlarr.ProwlarrRepository
 import io.github.arrdock.data.qbittorrent.QBittorrentRepository
 
 /**
@@ -23,13 +24,15 @@ class AppContainer(context: Context) {
     val radarrRepository = ArrRepository(ServiceType.RADARR)
     val qbitRepository = QBittorrentRepository()
     val jellyfinRepository = JellyfinRepository()
+    val prowlarrRepository = ProwlarrRepository()
 
     val cockpitAggregator = CockpitAggregator(
         credentialStore = credentialStore,
         sonarr = sonarrRepository,
         radarr = radarrRepository,
         qbittorrent = qbitRepository,
-        jellyfin = jellyfinRepository
+        jellyfin = jellyfinRepository,
+        prowlarr = prowlarrRepository
     )
 
     val appUpdater = AppUpdater()

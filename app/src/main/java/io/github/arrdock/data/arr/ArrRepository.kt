@@ -11,6 +11,7 @@ import io.github.arrdock.core.model.ReleaseCandidate
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeasonSummary
 import io.github.arrdock.core.model.SeriesEpisode
+import io.github.arrdock.core.model.SeriesMonitorMode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
@@ -240,7 +241,9 @@ class ArrRepository(private val type: ServiceType) {
         config: ServiceConfig,
         item: MediaSearchResult,
         qualityProfileId: Int,
-        rootFolderPath: String
+        rootFolderPath: String,
+        monitorMode: SeriesMonitorMode = SeriesMonitorMode.ALL,
+        searchOnAdd: Boolean = true
     ): ApiResult<Unit> = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
 
@@ -250,10 +253,11 @@ class ArrRepository(private val type: ServiceType) {
                 put("tvdbId", item.externalId)
                 put("qualityProfileId", qualityProfileId)
                 put("rootFolderPath", rootFolderPath)
-                put("monitored", true)
+                put("monitored", monitorMode != SeriesMonitorMode.NONE)
                 put("seasonFolder", true)
                 putJsonObject("addOptions") {
-                    put("searchForMissingEpisodes", true)
+                    put("monitor", monitorMode.apiValue)
+                    put("searchForMissingEpisodes", searchOnAdd)
                 }
             }
         } else {
@@ -264,7 +268,7 @@ class ArrRepository(private val type: ServiceType) {
                 put("rootFolderPath", rootFolderPath)
                 put("monitored", true)
                 putJsonObject("addOptions") {
-                    put("searchForMovie", true)
+                    put("searchForMovie", searchOnAdd)
                 }
             }
         }
@@ -275,6 +279,22 @@ class ArrRepository(private val type: ServiceType) {
             is ApiResult.Error -> res
         }
     }
+
+    suspend fun updateQualityProfile(config: ServiceConfig, itemId: Int, profileId: Int): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val path = if (type == ServiceType.SONARR) "/api/v3/series/$itemId" else "/api/v3/movie/$itemId"
+            val existing = get(config, path)
+            if (existing !is ApiResult.Success) return@withContext existing as ApiResult.Error
+            val updated = runCatching {
+                val obj = json.parseToJsonElement(existing.data).jsonObject.toMutableMap()
+                obj["qualityProfileId"] = kotlinx.serialization.json.JsonPrimitive(profileId)
+                JsonObject(obj).toString()
+            }.getOrElse { return@withContext ApiResult.Error("Failed to update quality profile") }
+            when (val res = put(config, path, updated)) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
 
     suspend fun getSeries(config: ServiceConfig): ApiResult<List<LibrarySeries>> = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext ApiResult.Error("Sonarr is not configured")

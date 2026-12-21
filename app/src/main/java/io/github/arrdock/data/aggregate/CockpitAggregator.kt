@@ -4,6 +4,7 @@ import io.github.arrdock.core.model.ArrQueueWarning
 import io.github.arrdock.core.model.CalendarEntry
 import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.JellyfinPulse
+import io.github.arrdock.core.model.ProwlarrHealth
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentItem
@@ -11,6 +12,7 @@ import io.github.arrdock.core.model.TransferSummary
 import io.github.arrdock.core.security.CredentialStore
 import io.github.arrdock.data.arr.ArrRepository
 import io.github.arrdock.data.jellyfin.JellyfinRepository
+import io.github.arrdock.data.prowlarr.ProwlarrRepository
 import io.github.arrdock.data.qbittorrent.QBittorrentRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -25,6 +27,7 @@ data class CockpitSnapshot(
     val queueWarnings: List<ArrQueueWarning> = emptyList(),
     val calendar: List<CalendarEntry> = emptyList(),
     val jellyfinPulse: JellyfinPulse = JellyfinPulse(),
+    val prowlarrHealth: ProwlarrHealth = ProwlarrHealth(),
     val lastUpdatedMs: Long = 0L
 )
 
@@ -33,18 +36,22 @@ class CockpitAggregator(
     private val sonarr: ArrRepository,
     private val radarr: ArrRepository,
     private val qbittorrent: QBittorrentRepository,
-    private val jellyfin: JellyfinRepository
+    private val jellyfin: JellyfinRepository,
+    private val prowlarr: ProwlarrRepository
 ) {
     suspend fun refresh(): CockpitSnapshot = coroutineScope {
         val sonarrCfg = credentialStore.getConfig(ServiceType.SONARR)
         val radarrCfg = credentialStore.getConfig(ServiceType.RADARR)
         val qbitCfg = credentialStore.getConfig(ServiceType.QBITTORRENT)
         val jfCfg = credentialStore.getConfig(ServiceType.JELLYFIN)
+        val prCfg = credentialStore.getConfig(ServiceType.PROWLARR)
 
         val sonarrHealthDef = async { sonarr.ping(sonarrCfg) }
         val radarrHealthDef = async { radarr.ping(radarrCfg) }
         val qbitHealthDef = async { qbittorrent.ping(qbitCfg) }
         val jfHealthDef = async { jellyfin.ping(jfCfg) }
+        val prHealthDef = async { prowlarr.ping(prCfg) }
+        val prStatusDef = async { prowlarr.getHealth(prCfg) }
 
         val sonarrDisksDef = async { sonarr.getDiskSpace(sonarrCfg) }
         val radarrDisksDef = async { radarr.getDiskSpace(radarrCfg) }
@@ -70,7 +77,8 @@ class CockpitAggregator(
             ServiceType.SONARR to sonarrHealthDef.await(),
             ServiceType.RADARR to radarrHealthDef.await(),
             ServiceType.QBITTORRENT to qbitHealthDef.await(),
-            ServiceType.JELLYFIN to jfHealthDef.await()
+            ServiceType.JELLYFIN to jfHealthDef.await(),
+            ServiceType.PROWLARR to prHealthDef.await()
         )
 
         CockpitSnapshot(
@@ -83,6 +91,7 @@ class CockpitAggregator(
                 .sortedBy { it.date }
                 .take(8),
             jellyfinPulse = jfPulseDef.await(),
+            prowlarrHealth = prStatusDef.await(),
             lastUpdatedMs = System.currentTimeMillis()
         )
     }

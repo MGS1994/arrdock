@@ -13,8 +13,10 @@ import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.ReleaseCandidate
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeriesEpisode
+import io.github.arrdock.core.model.SeriesMonitorMode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.model.TorrentDetails
 import io.github.arrdock.core.model.TorrentItem
 import io.github.arrdock.core.network.ApiResult
 import io.github.arrdock.core.network.NetworkFactory
@@ -33,7 +35,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val configs: StateFlow<Map<ServiceType, ServiceConfig>> = container.credentialStore.configs
     val pollingSeconds: StateFlow<Int> = container.credentialStore.pollingIntervalSeconds
     val autoCheckUpdates: StateFlow<Boolean> = container.credentialStore.autoCheckUpdates
+    val appLockEnabled: StateFlow<Boolean> = container.credentialStore.appLockEnabled
     val posterLoader: PosterLoader = container.posterLoader
+
+    // Torrent details state
+    private val _torrentDetails = MutableStateFlow<TorrentDetails?>(null)
+    val torrentDetails: StateFlow<TorrentDetails?> = _torrentDetails.asStateFlow()
+
+    private val _isLoadingTorrentDetails = MutableStateFlow(false)
+    val isLoadingTorrentDetails: StateFlow<Boolean> = _isLoadingTorrentDetails.asStateFlow()
 
     // Library state (cached in memory for instant browsing)
     private val _seriesList = MutableStateFlow<List<LibrarySeries>>(emptyList())
@@ -543,14 +553,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun confirmAdd(item: MediaSearchResult, profileId: Int, rootFolderPath: String) {
+    fun confirmAdd(
+        item: MediaSearchResult,
+        profileId: Int,
+        rootFolderPath: String,
+        monitorMode: SeriesMonitorMode = SeriesMonitorMode.ALL,
+        searchOnAdd: Boolean = true
+    ) {
         viewModelScope.launch {
             container.credentialStore.saveLastAddSelection(item.type, profileId, rootFolderPath)
             val repo = if (item.type == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
             val cfg = container.credentialStore.getConfig(item.type)
-            when (val res = repo.addMedia(cfg, item, profileId, rootFolderPath)) {
+            when (val res = repo.addMedia(cfg, item, profileId, rootFolderPath, monitorMode, searchOnAdd)) {
                 is ApiResult.Success -> {
-                    _searchStatus.value = "Added \"${item.title}\" and started search."
+                    _searchStatus.value = "Added \"${item.title}\" (${monitorMode.label})."
                     _searchResults.value = _searchResults.value.map {
                         if (it.externalId == item.externalId && it.type == item.type) it.copy(alreadyAdded = true) else it
                     }
@@ -558,6 +574,106 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 is ApiResult.Error -> _searchStatus.value = res.message
             }
         }
+    }
+
+    fun updateSeriesProfile(series: LibrarySeries, profileId: Int) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.updateQualityProfile(cfg, series.id, profileId)) {
+                is ApiResult.Success -> {
+                    _seriesList.value = _seriesList.value.map {
+                        if (it.id == series.id) it.copy(qualityProfileId = profileId) else it
+                    }
+                    _libraryStatus.value = "Updated quality profile for ${series.title}."
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun updateMovieProfile(movie: LibraryMovie, profileId: Int) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            when (val res = container.radarrRepository.updateQualityProfile(cfg, movie.id, profileId)) {
+                is ApiResult.Success -> {
+                    _moviesList.value = _moviesList.value.map {
+                        if (it.id == movie.id) it.copy(qualityProfileId = profileId) else it
+                    }
+                    _libraryStatus.value = "Updated quality profile for ${movie.title}."
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun loadTorrentDetails(item: TorrentItem) {
+        _torrentDetails.value = null
+        viewModelScope.launch {
+            _isLoadingTorrentDetails.value = true
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            when (val res = container.qbitRepository.getTorrentDetails(cfg, item.hash)) {
+                is ApiResult.Success -> _torrentDetails.value = res.data
+                is ApiResult.Error -> Unit
+            }
+            _isLoadingTorrentDetails.value = false
+        }
+    }
+
+    fun clearTorrentDetails() {
+        _torrentDetails.value = null
+    }
+
+    fun toggleTorrentSequential(hash: String) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.toggleSequentialDownload(cfg, hash)
+            _torrentDetails.value = _torrentDetails.value?.let {
+                if (it.hash == hash) it.copy(sequentialDownload = !it.sequentialDownload) else it
+            }
+        }
+    }
+
+    fun setTorrentDlLimit(hash: String, limitBytesPerSec: Long) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.setTorrentDlLimit(cfg, hash, limitBytesPerSec)
+            _torrentDetails.value = _torrentDetails.value?.let {
+                if (it.hash == hash) it.copy(dlLimitBytesPerSec = limitBytesPerSec) else it
+            }
+        }
+    }
+
+    fun scanJellyfinLibrary() {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.JELLYFIN)
+            when (container.jellyfinRepository.scanLibrary(cfg)) {
+                is ApiResult.Success -> _refreshConfirm.value = "Scan started"
+                is ApiResult.Error -> _refreshConfirm.value = "Scan failed"
+            }
+            launch {
+                delay(2000L)
+                _refreshConfirm.value = null
+            }
+        }
+    }
+
+    fun testAllProwlarrIndexers() {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.PROWLARR)
+            when (container.prowlarrRepository.testAllIndexers(cfg)) {
+                is ApiResult.Success -> _refreshConfirm.value = "Indexers OK"
+                is ApiResult.Error -> _refreshConfirm.value = "Indexer error"
+            }
+            refresh(manual = false)
+            launch {
+                delay(2000L)
+                _refreshConfirm.value = null
+            }
+        }
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        container.credentialStore.setAppLockEnabled(enabled)
     }
 
     fun testConfig(config: ServiceConfig) {
@@ -569,6 +685,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ServiceType.RADARR -> container.radarrRepository.ping(config)
                 ServiceType.QBITTORRENT -> container.qbitRepository.ping(config)
                 ServiceType.JELLYFIN -> container.jellyfinRepository.ping(config)
+                ServiceType.PROWLARR -> container.prowlarrRepository.ping(config)
             }
             _testResult.value = if (health.online) {
                 val ver = health.version?.takeIf { it.isNotBlank() }?.let { " • v$it" }.orEmpty()
@@ -610,19 +727,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun exportConfigJson(): String {
-        _backupStatus.value = "Backup exported."
-        return container.credentialStore.exportJson()
+    fun exportConfigJson(passphrase: String? = null): String {
+        _backupStatus.value = if (!passphrase.isNullOrBlank()) "Encrypted backup exported." else "Backup exported."
+        return container.credentialStore.exportJson(passphrase)
     }
 
-    fun importConfigJson(raw: String) {
-        container.credentialStore.importJson(raw)
+    fun importConfigJson(raw: String, passphrase: String? = null) {
+        container.credentialStore.importJson(raw, passphrase)
             .onSuccess { count ->
                 _backupStatus.value = "Imported $count configured service(s)."
                 refresh(manual = false)
             }
             .onFailure {
-                _backupStatus.value = "Import failed: ${it.message ?: "Invalid JSON"}"
+                _backupStatus.value = "Import failed: ${it.message ?: "Invalid JSON or passphrase"}"
             }
     }
 
