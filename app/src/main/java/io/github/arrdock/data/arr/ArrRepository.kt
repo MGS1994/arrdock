@@ -6,6 +6,7 @@ import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.HistoryEvent
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
+import io.github.arrdock.core.model.LiveQueueItem
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.ReleaseCandidate
@@ -16,6 +17,8 @@ import io.github.arrdock.core.model.SeriesMonitorMode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.model.SystemHealthCheck
+import io.github.arrdock.core.model.WantedItem
 import io.github.arrdock.core.network.ApiResult
 import io.github.arrdock.core.network.NetworkFactory
 import kotlinx.coroutines.Dispatchers
@@ -657,6 +660,148 @@ class ArrRepository(private val type: ServiceType) {
                 is ApiResult.Error -> res
             }
         }
+
+    suspend fun getSystemHealthChecks(config: ServiceConfig): List<SystemHealthCheck> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext emptyList()
+            when (val res = get(config, "/api/v3/health")) {
+                is ApiResult.Success -> runCatching {
+                    json.parseToJsonElement(res.data).jsonArray.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val msg = obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        SystemHealthCheck(
+                            source = type,
+                            type = obj["type"]?.jsonPrimitive?.contentOrNull ?: "warning",
+                            message = msg,
+                            wikiUrl = obj["wikiUrl"]?.jsonPrimitive?.contentOrNull
+                        )
+                    }
+                }.getOrDefault(emptyList())
+                is ApiResult.Error -> emptyList()
+            }
+        }
+
+    suspend fun getQueueItems(config: ServiceConfig): List<LiveQueueItem> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext emptyList()
+            when (val res = get(config, "/api/v3/queue?pageSize=100&includeUnknownSeriesItems=true&includeUnknownMovieItems=true")) {
+                is ApiResult.Success -> runCatching {
+                    val records = json.parseToJsonElement(res.data).jsonObject["records"]?.jsonArray ?: return@runCatching emptyList()
+                    records.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        LiveQueueItem(
+                            id = obj["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0,
+                            source = type,
+                            seriesId = obj["seriesId"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                            episodeId = obj["episodeId"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                            movieId = obj["movieId"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                            title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            status = obj["status"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            trackedStatus = obj["trackedDownloadStatus"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            trackedState = obj["trackedDownloadState"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                            sizeBytes = obj["size"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L,
+                            sizeLeftBytes = obj["sizeleft"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+                        )
+                    }
+                }.getOrDefault(emptyList())
+                is ApiResult.Error -> emptyList()
+            }
+        }
+
+    suspend fun getWantedMissing(config: ServiceConfig, pageSize: Int = 30): List<WantedItem> =
+        fetchWanted(config, "/api/v3/wanted/missing?pageSize=$pageSize&sortKey=airDateUtc&sortDirection=descending", isCutoff = false)
+
+    suspend fun getWantedCutoff(config: ServiceConfig, pageSize: Int = 30): List<WantedItem> =
+        fetchWanted(config, "/api/v3/wanted/cutoff?pageSize=$pageSize&sortKey=airDateUtc&sortDirection=descending", isCutoff = true)
+
+    private suspend fun fetchWanted(config: ServiceConfig, path: String, isCutoff: Boolean): List<WantedItem> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext emptyList()
+            val extra = if (type == ServiceType.SONARR) "&includeSeries=true" else ""
+            when (val res = get(config, "$path$extra")) {
+                is ApiResult.Success -> runCatching {
+                    val records = json.parseToJsonElement(res.data).jsonObject["records"]?.jsonArray ?: return@runCatching emptyList()
+                    records.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val id = obj["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return@mapNotNull null
+                        if (type == ServiceType.SONARR) {
+                            val seriesObj = obj["series"]?.jsonObject
+                            val seriesTitle = seriesObj?.get("title")?.jsonPrimitive?.contentOrNull ?: "Series"
+                            val sNum = obj["seasonNumber"]?.jsonPrimitive?.contentOrNull ?: "0"
+                            val eNum = obj["episodeNumber"]?.jsonPrimitive?.contentOrNull?.padStart(2, '0') ?: "00"
+                            val epTitle = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val air = obj["airDate"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            WantedItem(
+                                id = id,
+                                source = type,
+                                title = seriesTitle,
+                                subtitle = "S${sNum}E${eNum} • $epTitle",
+                                airDate = air,
+                                isCutoffUnmet = isCutoff,
+                                seriesId = obj["seriesId"]?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                                seasonNumber = sNum.toIntOrNull()
+                            )
+                        } else {
+                            val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                            val year = obj["year"]?.jsonPrimitive?.contentOrNull
+                            WantedItem(
+                                id = id,
+                                source = type,
+                                title = title,
+                                subtitle = buildString {
+                                    if (!year.isNullOrBlank() && year != "0") append("$year • ")
+                                    append(if (isCutoff) "Cutoff unmet" else "Missing movie")
+                                },
+                                airDate = (obj["digitalRelease"]?.jsonPrimitive?.contentOrNull
+                                    ?: obj["inCinemas"]?.jsonPrimitive?.contentOrNull.orEmpty()).take(10),
+                                isCutoffUnmet = isCutoff
+                            )
+                        }
+                    }
+                }.getOrDefault(emptyList())
+                is ApiResult.Error -> emptyList()
+            }
+        }
+
+    suspend fun triggerRssSync(config: ServiceConfig): ApiResult<Unit> =
+        postCommand(config, buildJsonObject { put("name", "RssSync") })
+
+    suspend fun triggerRenameSeries(config: ServiceConfig, seriesId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "RenameSeries")
+            put("seriesIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(seriesId))))
+        })
+
+    suspend fun triggerRenameMovie(config: ServiceConfig, movieId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "RenameMovie")
+            put("movieIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(movieId))))
+        })
+
+    suspend fun triggerRescanSeries(config: ServiceConfig, seriesId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "RescanSeries")
+            put("seriesId", seriesId)
+        })
+
+    suspend fun triggerRescanMovie(config: ServiceConfig, movieId: Int): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "RescanMovie")
+            put("movieId", movieId)
+        })
+
+    suspend fun triggerBatchEpisodeSearch(config: ServiceConfig, episodeIds: List<Int>): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "EpisodeSearch")
+            put("episodeIds", JsonArray(episodeIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        })
+
+    suspend fun triggerBatchMovieSearch(config: ServiceConfig, movieIds: List<Int>): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", "MoviesSearch")
+            put("movieIds", JsonArray(movieIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        })
 
     private suspend fun postCommand(config: ServiceConfig, payload: JsonObject): ApiResult<Unit> =
         withContext(Dispatchers.IO) {

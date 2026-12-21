@@ -43,6 +43,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val appLockEnabled: StateFlow<Boolean> = container.credentialStore.appLockEnabled
     val localAlertsEnabled: StateFlow<Boolean> = container.credentialStore.localAlertsEnabled
     val accentTheme: StateFlow<AccentTheme> = container.credentialStore.accentTheme
+    val libraryGridView: StateFlow<Boolean> = container.credentialStore.libraryGridView
     val posterLoader: PosterLoader = container.posterLoader
 
     // Torrent details state
@@ -58,6 +59,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _moviesList = MutableStateFlow<List<LibraryMovie>>(emptyList())
     val moviesList: StateFlow<List<LibraryMovie>> = _moviesList.asStateFlow()
+
+    private val _wantedMissing = MutableStateFlow<List<io.github.arrdock.core.model.WantedItem>>(emptyList())
+    val wantedMissing: StateFlow<List<io.github.arrdock.core.model.WantedItem>> = _wantedMissing.asStateFlow()
+
+    private val _wantedCutoff = MutableStateFlow<List<io.github.arrdock.core.model.WantedItem>>(emptyList())
+    val wantedCutoff: StateFlow<List<io.github.arrdock.core.model.WantedItem>> = _wantedCutoff.asStateFlow()
+
+    private val _isLoadingWanted = MutableStateFlow(false)
+    val isLoadingWanted: StateFlow<Boolean> = _isLoadingWanted.asStateFlow()
 
     private val _isLoadingLibrary = MutableStateFlow(false)
     val isLoadingLibrary: StateFlow<Boolean> = _isLoadingLibrary.asStateFlow()
@@ -971,6 +981,153 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _updateProgress.value = null
                 }
             }
+        }
+    }
+
+    fun setLibraryGridView(enabled: Boolean) {
+        container.credentialStore.setLibraryGridView(enabled)
+    }
+
+    fun loadWanted() {
+        viewModelScope.launch {
+            _isLoadingWanted.value = true
+            try {
+                val sonarrCfg = container.credentialStore.getConfig(ServiceType.SONARR)
+                val radarrCfg = container.credentialStore.getConfig(ServiceType.RADARR)
+                val missing = buildList {
+                    if (sonarrCfg.isConfigured) addAll(container.sonarrRepository.getWantedMissing(sonarrCfg, 30))
+                    if (radarrCfg.isConfigured) addAll(container.radarrRepository.getWantedMissing(radarrCfg, 30))
+                }.sortedByDescending { it.airDate }
+                val cutoff = buildList {
+                    if (sonarrCfg.isConfigured) addAll(container.sonarrRepository.getWantedCutoff(sonarrCfg, 30))
+                    if (radarrCfg.isConfigured) addAll(container.radarrRepository.getWantedCutoff(radarrCfg, 30))
+                }.sortedByDescending { it.airDate }
+                _wantedMissing.value = missing
+                _wantedCutoff.value = cutoff
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _libraryStatus.value = e.message ?: "Failed to load Wanted"
+            } finally {
+                _isLoadingWanted.value = false
+            }
+        }
+    }
+
+    fun batchSearchWanted(items: List<io.github.arrdock.core.model.WantedItem>) {
+        if (items.isEmpty()) return
+        viewModelScope.launch {
+            val epIds = items.filter { it.source == ServiceType.SONARR }.map { it.id }
+            val movieIds = items.filter { it.source == ServiceType.RADARR }.map { it.id }
+            var okCount = 0
+            if (epIds.isNotEmpty()) {
+                val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+                if (container.sonarrRepository.triggerBatchEpisodeSearch(cfg, epIds) is ApiResult.Success) {
+                    okCount += epIds.size
+                }
+            }
+            if (movieIds.isNotEmpty()) {
+                val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+                if (container.radarrRepository.triggerBatchMovieSearch(cfg, movieIds) is ApiResult.Success) {
+                    okCount += movieIds.size
+                }
+            }
+            _libraryStatus.value = if (okCount > 0) "Searching $okCount selected item(s)." else "Search failed."
+        }
+    }
+
+    fun addTorrentFile(fileName: String, bytes: ByteArray, category: String) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            when (val res = container.qbitRepository.addTorrentFile(cfg, fileName, bytes, category)) {
+                is ApiResult.Success -> {
+                    _refreshConfirm.value = "Torrent added"
+                    delay(400L)
+                    refreshQueueOnly()
+                }
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
+            delay(2000L)
+            _refreshConfirm.value = null
+        }
+    }
+
+    fun triggerRssSync(source: ServiceType) {
+        viewModelScope.launch {
+            val repo = if (source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(source)
+            when (val res = repo.triggerRssSync(cfg)) {
+                is ApiResult.Success -> _libraryStatus.value = "${source.label}: RSS Sync queued."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun triggerRenameSeries(series: LibrarySeries) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.triggerRenameSeries(cfg, series.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Rename queued for ${series.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun triggerRenameMovie(movie: LibraryMovie) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            when (val res = container.radarrRepository.triggerRenameMovie(cfg, movie.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Rename queued for ${movie.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun triggerRescanSeries(series: LibrarySeries) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.triggerRescanSeries(cfg, series.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Rescan queued for ${series.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun triggerRescanMovie(movie: LibraryMovie) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            when (val res = container.radarrRepository.triggerRescanMovie(cfg, movie.id)) {
+                is ApiResult.Success -> _libraryStatus.value = "Rescan queued for ${movie.title}."
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun controlJellyfinSession(sessionId: String, stop: Boolean) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.JELLYFIN)
+            when (val res = container.jellyfinRepository.controlPlayback(cfg, sessionId, stop)) {
+                is ApiResult.Success -> {
+                    _refreshConfirm.value = if (stop) "Stream stopped" else "Playback toggled"
+                    refresh(manual = false)
+                }
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
+            delay(1800L)
+            _refreshConfirm.value = null
+        }
+    }
+
+    fun sendJellyfinMessage(sessionId: String, text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.JELLYFIN)
+            when (val res = container.jellyfinRepository.sendMessage(cfg, sessionId, text.trim())) {
+                is ApiResult.Success -> _refreshConfirm.value = "Message sent"
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
+            delay(1800L)
+            _refreshConfirm.value = null
         }
     }
 

@@ -14,7 +14,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import okhttp3.FormBody
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class QBittorrentRepository {
     private val json = NetworkFactory.json
@@ -337,6 +339,46 @@ class QBittorrentRepository {
                 is ApiResult.Error -> res
             }
         }
+
+    suspend fun addTorrentFile(
+        config: ServiceConfig,
+        fileName: String,
+        bytes: ByteArray,
+        category: String = ""
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("qBittorrent is not configured")
+        val safeName = if (fileName.endsWith(".torrent", ignoreCase = true)) fileName else "$fileName.torrent"
+        fun executeOnce(): ApiResult<String> {
+            val mediaType = "application/x-bittorrent".toMediaType()
+            val multipart = okhttp3.MultipartBody.Builder()
+                .setType(okhttp3.MultipartBody.FORM)
+                .addFormDataPart(
+                    "torrents",
+                    safeName,
+                    bytes.toRequestBody(mediaType)
+                )
+                .apply {
+                    if (category.isNotBlank()) addFormDataPart("category", category)
+                }
+                .build()
+            return executeWithFallback(config, "/api/v2/torrents/add") { base, fullUrl ->
+                Request.Builder()
+                    .url(fullUrl)
+                    .addHeader("Referer", base)
+                    .post(multipart)
+                    .build()
+            }
+        }
+        val first = executeOnce()
+        val finalRes = if (first is ApiResult.Error && first.code == 403 && config.username.isNotBlank()) {
+            val auth = login(config)
+            if (auth is ApiResult.Success) executeOnce() else ApiResult.Error((auth as ApiResult.Error).message, auth.code)
+        } else first
+        when (finalRes) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> finalRes
+        }
+    }
 
     @Serializable
     private data class QBitPropsDto(

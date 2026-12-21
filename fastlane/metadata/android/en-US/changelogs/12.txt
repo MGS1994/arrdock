@@ -1,0 +1,10 @@
+ArrDock v1.8.0
+- Compact Library search bar with collapsible Filters & Sort drawer to reclaim vertical screen space
+- Persisted Library Grid/List view mode across tab switches and app restarts
+- Real-time Sonarr/Radarr queue status (Downloading %, Importing, Waiting to Import) shown in Movie cards, Movie details, and Season episode lists instead of Missing
+- New Library Wanted tab (Missing & Cutoff Unmet) with multi-select batch Search Selected
+- Open/share .torrent files directly into ArrDock with multipart upload to qBittorrent and optional category
+- System Health banner on Cockpit surfacing native /api/v3/health and Prowlarr /api/v1/health warnings
+- Quick action buttons (Rescan Files, Rename, RSS Sync) inside Series & Movie Details sheets
+- Jellyfin active stream controls (Play/Pause, Stop, Send Message) inside Jellyfin Pulse
+- Launcher App Shortcuts (Queue, Search & Add, Wanted, Alt-Speed)

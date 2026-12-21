@@ -87,6 +87,8 @@ fun CockpitScreen(
     onDeclineRequest: (JellyseerrRequest) -> Unit = {},
     onSearchBazarrMissing: () -> Unit = {},
     onScanJellyfin: () -> Unit = {},
+    onControlJellyfinSession: (sessionId: String, stop: Boolean) -> Unit = { _, _ -> },
+    onSendJellyfinMessage: (sessionId: String, text: String) -> Unit = { _, _ -> },
     onTestProwlarr: () -> Unit = {},
     onOpenServiceSetup: (ServiceType) -> Unit,
     onOpenQueue: () -> Unit,
@@ -460,6 +462,54 @@ fun CockpitScreen(
                 }
             }
 
+            // System Health Checks Banner (Sonarr / Radarr / Prowlarr /api/health)
+            if (snapshot.healthChecks.isNotEmpty()) {
+                item {
+                    val hasError = snapshot.healthChecks.any { it.type.equals("error", ignoreCase = true) }
+                    val accent = if (hasError) ObsidianTokens.Rose else ObsidianTokens.Amber
+                    BentoCard(
+                        accentGlow = accent,
+                        borderColor = accent.copy(alpha = 0.4f)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.Warning, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "System Health (${snapshot.healthChecks.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = accent
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        snapshot.healthChecks.take(4).forEachIndexed { idx, check ->
+                            val checkColor = if (check.type.equals("error", ignoreCase = true)) ObsidianTokens.Rose else ObsidianTokens.Amber
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                StatusDot(color = checkColor, size = 6.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${check.source.label} • ${check.type.replaceFirstChar { it.uppercase() }}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = checkColor
+                                    )
+                                    Text(
+                                        text = check.message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ObsidianTokens.TextPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (idx < snapshot.healthChecks.lastIndex && idx < 3) Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+            }
+
             // Queue Warnings (with 1-tap Remove & Blocklist)
             if (snapshot.queueWarnings.isNotEmpty()) {
                 item {
@@ -777,6 +827,14 @@ fun CockpitScreen(
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onScanJellyfin()
             },
+            onControlSession = { id, stop ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onControlJellyfinSession(id, stop)
+            },
+            onSendMessage = { id, text ->
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onSendJellyfinMessage(id, text)
+            },
             onDismiss = { showJellyfinSheet = false }
         )
     }
@@ -787,8 +845,13 @@ fun CockpitScreen(
 private fun JellyfinDetailsSheet(
     pulse: JellyfinPulse,
     onScanLibrary: () -> Unit,
+    onControlSession: (String, Boolean) -> Unit,
+    onSendMessage: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    var messageTargetSessionId by remember { mutableStateOf<String?>(null) }
+    var messageText by remember { mutableStateOf("") }
+
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
         Column(
             modifier = Modifier
@@ -870,6 +933,56 @@ private fun JellyfinDetailsSheet(
                                 style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted)
                             )
                         }
+                        if (session.id.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    onClick = { onControlSession(session.id, false) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ObsidianTokens.CyanDim,
+                                    border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = if (session.isPaused) "Resume" else "Pause",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ObsidianTokens.Cyan,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    onClick = { onControlSession(session.id, true) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ObsidianTokens.RoseDim,
+                                    border = BorderStroke(1.dp, ObsidianTokens.Rose.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "Stop",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ObsidianTokens.Rose,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                                Surface(
+                                    onClick = {
+                                        messageText = ""
+                                        messageTargetSessionId = session.id
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ObsidianTokens.VioletDim,
+                                    border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "Message",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ObsidianTokens.Violet,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -902,6 +1015,40 @@ private fun JellyfinDetailsSheet(
                 }
             }
         }
+    }
+
+    val targetId = messageTargetSessionId
+    if (targetId != null) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { messageTargetSessionId = null },
+            containerColor = ObsidianTokens.CardSurfaceSolid,
+            title = { Text("Send Message to Stream", color = ObsidianTokens.TextPrimary) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = messageText,
+                    onValueChange = { messageText = it },
+                    label = { Text("Message") },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        onSendMessage(targetId, messageText)
+                        messageTargetSessionId = null
+                    }
+                ) {
+                    Text("Send", color = ObsidianTokens.Violet, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { messageTargetSessionId = null }) {
+                    Text("Cancel", color = ObsidianTokens.TextSecondary)
+                }
+            }
+        )
     }
 }
 

@@ -85,6 +85,8 @@ private enum class ArrDockTab(val label: String, val icon: ImageVector) {
 
 class MainActivity : FragmentActivity() {
     private var pendingMagnet by mutableStateOf<String?>(null)
+    private var pendingTorrentFile by mutableStateOf<Pair<String, ByteArray>?>(null)
+    private var pendingShortcutAction by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -98,7 +100,11 @@ class MainActivity : FragmentActivity() {
                     activity = this,
                     vm = vm,
                     incomingMagnet = pendingMagnet,
-                    onConsumeMagnet = { pendingMagnet = null }
+                    onConsumeMagnet = { pendingMagnet = null },
+                    incomingTorrentFile = pendingTorrentFile,
+                    onConsumeTorrentFile = { pendingTorrentFile = null },
+                    incomingShortcut = pendingShortcutAction,
+                    onConsumeShortcut = { pendingShortcutAction = null }
                 )
             }
         }
@@ -111,7 +117,40 @@ class MainActivity : FragmentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
-        val candidate = when (intent.action) {
+        val action = intent.action
+        if (action in setOf(
+                "io.github.arrdock.ACTION_SHORTCUT_QUEUE",
+                "io.github.arrdock.ACTION_SHORTCUT_ADD",
+                "io.github.arrdock.ACTION_SHORTCUT_WANTED",
+                "io.github.arrdock.ACTION_SHORTCUT_ALTSPEED"
+            )
+        ) {
+            pendingShortcutAction = action
+            return
+        }
+
+        // Handle .torrent files via VIEW / SEND
+        val mime = intent.type.orEmpty()
+        if (mime.equals("application/x-bittorrent", ignoreCase = true)) {
+            val uri: Uri? = if (action == Intent.ACTION_SEND) {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra(Intent.EXTRA_STREAM)
+            } else {
+                intent.data
+            }
+            if (uri != null) {
+                runCatching {
+                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes != null && bytes.isNotEmpty() && bytes.size <= 10 * 1024 * 1024) {
+                        val name = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "shared.torrent" } ?: "shared.torrent"
+                        pendingTorrentFile = name to bytes
+                    }
+                }
+                return
+            }
+        }
+
+        val candidate = when (action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             else -> null
@@ -160,14 +199,43 @@ private fun ArrDockRoot(
     activity: MainActivity,
     vm: MainViewModel = viewModel(),
     incomingMagnet: String? = null,
-    onConsumeMagnet: () -> Unit = {}
+    onConsumeMagnet: () -> Unit = {},
+    incomingTorrentFile: Pair<String, ByteArray>? = null,
+    onConsumeTorrentFile: () -> Unit = {},
+    incomingShortcut: String? = null,
+    onConsumeShortcut: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var activeTabName by rememberSaveable { mutableStateOf(ArrDockTab.COCKPIT.name) }
+    var librarySubTabRequest by rememberSaveable { mutableStateOf<String?>(null) }
     val activeTab = remember(activeTabName) {
         runCatching { ArrDockTab.valueOf(activeTabName) }.getOrDefault(ArrDockTab.COCKPIT)
+    }
+
+    LaunchedEffect(incomingShortcut) {
+        when (incomingShortcut) {
+            "io.github.arrdock.ACTION_SHORTCUT_QUEUE" -> {
+                activeTabName = ArrDockTab.QUEUE.name
+                onConsumeShortcut()
+            }
+            "io.github.arrdock.ACTION_SHORTCUT_ADD" -> {
+                librarySubTabRequest = "ADD"
+                activeTabName = ArrDockTab.LIBRARY.name
+                onConsumeShortcut()
+            }
+            "io.github.arrdock.ACTION_SHORTCUT_WANTED" -> {
+                librarySubTabRequest = "WANTED"
+                activeTabName = ArrDockTab.LIBRARY.name
+                onConsumeShortcut()
+            }
+            "io.github.arrdock.ACTION_SHORTCUT_ALTSPEED" -> {
+                vm.toggleAltSpeed()
+                activeTabName = ArrDockTab.COCKPIT.name
+                onConsumeShortcut()
+            }
+        }
     }
     var focusServiceName by rememberSaveable { mutableStateOf<String?>(null) }
     val focusService = remember(focusServiceName) {
@@ -280,6 +348,10 @@ private fun ArrDockRoot(
 
     val seriesList by vm.seriesList.collectAsStateWithLifecycle()
     val moviesList by vm.moviesList.collectAsStateWithLifecycle()
+    val wantedMissing by vm.wantedMissing.collectAsStateWithLifecycle()
+    val wantedCutoff by vm.wantedCutoff.collectAsStateWithLifecycle()
+    val isLoadingWanted by vm.isLoadingWanted.collectAsStateWithLifecycle()
+    val libraryGridView by vm.libraryGridView.collectAsStateWithLifecycle()
     val isLoadingLibrary by vm.isLoadingLibrary.collectAsStateWithLifecycle()
     val libraryStatus by vm.libraryStatus.collectAsStateWithLifecycle()
     val seasonEpisodes by vm.seasonEpisodes.collectAsStateWithLifecycle()
@@ -363,6 +435,8 @@ private fun ArrDockRoot(
                 onDeclineRequest = vm::declineRequest,
                 onSearchBazarrMissing = vm::searchBazarrMissing,
                 onScanJellyfin = vm::scanJellyfinLibrary,
+                onControlJellyfinSession = vm::controlJellyfinSession,
+                onSendJellyfinMessage = vm::sendJellyfinMessage,
                 onTestProwlarr = vm::testAllProwlarrIndexers,
                 onOpenServiceSetup = { service ->
                     focusServiceName = service.name
@@ -404,6 +478,16 @@ private fun ArrDockRoot(
                 radarrConfig = configs[ServiceType.RADARR] ?: ServiceConfig(type = ServiceType.RADARR),
                 seriesList = seriesList,
                 moviesList = moviesList,
+                liveQueue = snapshot.liveQueue,
+                wantedMissing = wantedMissing,
+                wantedCutoff = wantedCutoff,
+                isLoadingWanted = isLoadingWanted,
+                onRefreshWanted = vm::loadWanted,
+                onBatchSearchWanted = vm::batchSearchWanted,
+                isGridView = libraryGridView,
+                onToggleGridView = { vm.setLibraryGridView(!libraryGridView) },
+                initialSubTab = librarySubTabRequest,
+                onConsumeSubTab = { librarySubTabRequest = null },
                 isLoadingLibrary = isLoadingLibrary,
                 libraryStatus = libraryStatus,
                 seasonEpisodes = seasonEpisodes,
@@ -423,6 +507,11 @@ private fun ArrDockRoot(
                 onManualSearchMovie = vm::loadMovieReleases,
                 onRefreshMovie = vm::refreshMovie,
                 onDeleteMovie = vm::deleteMovie,
+                onRssSync = vm::triggerRssSync,
+                onRenameSeries = vm::triggerRenameSeries,
+                onRenameMovie = vm::triggerRenameMovie,
+                onRescanSeries = vm::triggerRescanSeries,
+                onRescanMovie = vm::triggerRescanMovie,
                 releasesTitle = releasesTitle,
                 releases = releases,
                 isLoadingReleases = isLoadingReleases,
@@ -523,6 +612,49 @@ private fun ArrDockRoot(
             },
             dismissButton = {
                 TextButton(onClick = onConsumeMagnet) {
+                    Text("Cancel", color = ObsidianTokens.TextSecondary)
+                }
+            }
+        )
+    }
+
+    // Incoming .torrent file dialog
+    if (incomingTorrentFile != null) {
+        val (fileName, fileBytes) = incomingTorrentFile
+        var torrentCategory by remember(fileName) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = onConsumeTorrentFile,
+            containerColor = ObsidianTokens.CardSurfaceSolid,
+            title = { Text("Upload .torrent to qBittorrent", color = ObsidianTokens.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "$fileName (${io.github.arrdock.core.model.Formatters.bytes(fileBytes.size.toLong())})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianTokens.TextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    OutlinedTextField(
+                        value = torrentCategory,
+                        onValueChange = { torrentCategory = it },
+                        label = { Text("Category (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.addTorrentFile(fileName, fileBytes, torrentCategory.trim())
+                    activeTabName = ArrDockTab.QUEUE.name
+                    onConsumeTorrentFile()
+                }) {
+                    Text("Upload", color = ObsidianTokens.Emerald, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onConsumeTorrentFile) {
                     Text("Cancel", color = ObsidianTokens.TextSecondary)
                 }
             }

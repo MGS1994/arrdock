@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">ArrDock</string>
+    <string name="shortcut_queue_short">Queue</string>
+    <string name="shortcut_add_short">Search &amp; Add</string>
+    <string name="shortcut_wanted_short">Wanted</string>
+    <string name="shortcut_altspeed_short">Alt-Speed</string>
 </resources>

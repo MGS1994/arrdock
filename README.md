@@ -20,38 +20,37 @@
 
 **ArrDock** brings the core controls of a self-hosted media stack into one lightweight (~1.68 MB R8-minified), dark-mode Android cockpit — crafted in an **Obsidian Bento** design language (`#07090F` deep canvas, frosted translucent cards, cyan/emerald accents, and tabular numerals so live stats never jitter).
 
-## Features (`v1.6.0`)
+## Features (`v1.8.0`)
 
 ### Obsidian Bento 2.0 Cockpit
 - **Unified Hero Command Card** — Live ↓/↑ speeds, rolling 30-sample sparkline, 1-tap **Pause/Play All** & **Alt-Speed (Turtle Mode)** pills, and an embedded 4-service live latency strip.
-- **Seamless Silent Background Refresh** — Updates numbers, progress bars, and sparkline smoothly in place without popping a refresh spinner on every poll. Manual pull-to-refresh shows a subtle `Updated` confirmation pill.
-- **Dual-URL Auto-Switching (LAN ↔ Tailscale/Remote)** — Configure a Local URL and an optional Remote/Fallback URL per service. ArrDock automatically uses a 2s LAN probe, remembers the last working route, and resets on Wi-Fi / Cellular / VPN changes (`ConnectivityManager.NetworkCallback`).
-- **Disk Space Warnings** — Deduplicated free-space overview across Sonarr & Radarr drives with exact `% free` and severity badges (amber `< 15%`, rose `< 5%`).
-- **7-Day Upcoming Calendar** — Compact agenda combining Sonarr episodes and Radarr movie releases.
-- **Queue Warnings with 1-Tap Remove & Blocklist** — Clear stuck Sonarr/Radarr queue items (`removeFromClient=true&blocklist=true`) directly from the Cockpit.
-- **Jellyfin Pulse** — Active stream count, `Direct Play` / `Transcode` indicator, user/device/progress bar, **Recently Added** list, and 1-tap **Scan Library**.
-- **Prowlarr Indexer Health (Optional 5th Service)** — Live healthy vs failing indexer summary with 1-tap **Test All**.
+- **Seamless Silent Background Refresh** — Lifecycle-aware polling (pauses in `ON_STOP`), updates numbers and sparkline smoothly in place, and surfaces a subtle `Updated` pill on manual pull-to-refresh.
+- **Dual-URL Auto-Switching (LAN ↔ Tailscale/Remote)** — Configure a Local URL and an optional Remote/Fallback URL per service with 2s LAN probing and `ConnectivityManager.NetworkCallback` reset.
+- **System Health & Queue Warnings** — Surfaces native `/api/v3/health` (and Prowlarr `/api/v1/health`) checks plus stuck queue warnings with 1-tap **Retry Import** and **Remove & Blocklist** (`removeFromClient=true&blocklist=true`).
+- **Disk Space Warnings & 7-Day Calendar** — Deduplicated free-space overview across Sonarr & Radarr drives (`< 15%` amber, `< 5%` rose) and combined upcoming episodes/movies agenda.
+- **Jellyfin Pulse + Stream Controls** — Active stream count, `Direct Play` / `Transcode` indicator, **Play/Pause**, **Stop**, and **Send Message** controls per active session, **Recently Added**, and 1-tap **Scan Library**.
+- **Optional Integrations** — **Prowlarr** indexer health + `Test All`, **Jellyseerr / Overseerr** pending request Approve/Decline, **Bazarr** missing subtitle count + search, and **Recent Activity / History** feed.
 
 ### Full Library & Content Management
-- **Obsidian Poster Bento `Library` Tab (`Series` | `Movies` | `Add`)** — Browse with a **List ↔ 3-column Poster Grid** toggle, search-as-you-type, status filters, and sorting (`Title`, `Size`, `Progress`).
-- **Privacy-First Poster Engine** — Zero extra dependencies (custom OkHttp + `LruCache` + 40 MB disk cache). Loads local `/api/v3/MediaCover` images with `X-Api-Key` / `?apikey=` first, falling back to `remoteUrl` *without* leaking your API key externally.
-- **Show & Movie Details Sheets** — Poster header, overview, 4-pill action bar (**Search**, **Refresh**, **Monitor**, **Delete**), and **Update Quality Profile** support.
-- **Expandable Seasons → Episodes** — Tap any season to view episodes with accurate states matching Sonarr (`Downloaded`, `Airs <date>`, `TBA`, `Missing`, `Unmonitored`), 1-tap **Monitor toggle**, **Auto Search**, and **Interactive Release Search / Manual Grab** (quality, size, seeders).
-- **Sonarr Monitor Mode Picker on Add** — Choose Sonarr's exact monitor mode (`All`, `Future`, `Missing`, `Existing`, `Recent`, `Pilot`, `First Season`, `Last Season`, `Monitor Specials`, `Unmonitor Specials`, `None`), pick Quality Profile & Root Folder (remembered per service), and toggle **Search on Add**.
+- **Obsidian Poster Bento `Library` Tab (`Series` | `Movies` | `Wanted` | `Add`)** — Compact search bar with collapsible **Filters & Sort** drawer, **persisted List ↔ 3-column Poster Grid** toggle, and dedicated **Wanted** tab (`Missing` & `Cutoff Unmet`) with batch **Search Selected**.
+- **Real-Time Queue Status in Details** — Movie cards, Movie Details, and Season Episode lists show live Sonarr/Radarr queue states (`Downloading %`, `Importing`, `Waiting to Import`) instead of `Missing`.
+- **Privacy-First Poster Engine** — Zero extra dependencies (custom OkHttp + `LruCache` + 40 MB disk cache). Loads local `/api/v3/MediaCover` images first, falling back to `remoteUrl` without leaking your API key externally.
+- **Show & Movie Details Sheets** — Poster header, overview, 4-pill action bar, **Quick Command pills** (**Rescan Files**, **Rename**, **RSS Sync**), Quality Profile switcher, and 11-option Sonarr Monitor Mode editor.
+- **Expandable Seasons → Episodes** — Accurate episode states, 1-tap **Monitor toggle**, **Auto Search**, and **Interactive Release Search / Manual Grab**.
 - **Safe Delete Dialog** — Shows disk space used, **Delete all files from disk** (default **OFF**), and **Add to import list exclusion** toggle.
 
 ### Queue, Widgets & System Integration
-- **Fast Live Queue** — Dedicated Queue-only refresh (~50ms on LAN), search-as-you-type, filter chips, sort chips (`Speed`, `Progress`, `Name`, `ETA`, `Size`, `Ratio`), batch **Pause/Resume All** & **Reannounce Stalled**, and **instant 0ms optimistic delete**.
-- **Torrent Details Sheet** — Tap any torrent to inspect seeds/peers/ratio/trackers, toggle **Sequential Download**, or set a **per-torrent download speed limit**.
-- **2×1 Home-Screen Obsidian Bento Widget** — Live qBittorrent speeds and 1-tap **Alt-Speed** toggle right on your launcher.
-- **Android Quick Settings Tile** — 1-tap qBittorrent Alt-Speed (Turtle Mode) toggle in the notification shade.
-- **Subtle Haptic Feedback** — Tactile feedback on 1-tap controls.
+- **Fast Live Queue** — Dedicated Queue-only refresh (~50ms on LAN), category filter chips, multi-select batch Pause/Resume, change category/save path, per-torrent UL/DL limits, and **instant 0ms optimistic delete**.
+- **Magnet Links & `.torrent` File Sharing** — Share or open `magnet:` URIs and `.torrent` (`application/x-bittorrent`) files directly into ArrDock to upload to qBittorrent with an optional category.
+- **Home-Screen Widgets & Shortcuts** — **2×1 Speed** widget (with live Alt-Speed toggle), **4×1 Service Health & Streams** widget, **Quick Settings Alt-Speed tile**, and **Launcher App Shortcuts** (`Queue`, `Search & Add`, `Wanted`, `Alt-Speed`).
+- **Accent Theme Picker** — Customize the Obsidian Bento highlight color (`Cyan`, `Emerald`, `Violet`, `Amber`) while preserving `#07090F`.
 
 ### Updates, Backup & Security
-- **Sleek Launch Update Popup** — Checks GitHub Releases once on launch (toggleable in Settings) and verifies downloaded APKs against `SHA256SUMS.txt` before opening the installer.
-- **Encrypted Local Vault** — All service URLs, API keys, and passwords are persisted synchronously (`.commit()`) via `EncryptedSharedPreferences`.
+- **Fail-Closed Launch Update Popup** — Checks GitHub Releases on launch (toggleable in Settings) and verifies APKs against `SHA256SUMS.txt` (failing closed if missing or mismatched, deleting partial downloads).
+- **Encrypted Local Vault** — Service credentials persisted synchronously (`.commit()`) via `EncryptedSharedPreferences` with Keystore / `AEADBadTagException` recovery and per-service isolated OkHttp cookies.
 - **Optional AES-256-GCM Backup Encryption** — Export/import config JSON locally with an optional PBKDF2-derived passphrase.
-- **Optional Biometric / Device Credential Lock** — Require fingerprint, face, or PIN when opening ArrDock.
+- **Strict Biometric / Device Credential Lock** — Gates UI rendering and background polling behind `BiometricPrompt`, re-locking when backgrounded.
+- **Optional Local Alerts** — Zero-cloud alerts for low disk space, stalled downloads, or offline services.
 
 ---
 

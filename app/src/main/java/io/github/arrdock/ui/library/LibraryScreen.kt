@@ -23,7 +23,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -54,11 +57,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +81,7 @@ import io.github.arrdock.core.model.EpisodeState
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
+import io.github.arrdock.core.model.LiveQueueItem
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.ReleaseCandidate
@@ -84,11 +90,13 @@ import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.SeriesMonitorMode
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.model.WantedItem
 import io.github.arrdock.ui.search.SearchAddScreen
 
 private enum class LibraryTab(val label: String) {
     SERIES("Series"),
     MOVIES("Movies"),
+    WANTED("Wanted"),
     ADD("Add")
 }
 
@@ -121,6 +129,16 @@ fun LibraryScreen(
     radarrConfig: ServiceConfig,
     seriesList: List<LibrarySeries>,
     moviesList: List<LibraryMovie>,
+    liveQueue: List<LiveQueueItem> = emptyList(),
+    wantedMissing: List<WantedItem> = emptyList(),
+    wantedCutoff: List<WantedItem> = emptyList(),
+    isLoadingWanted: Boolean = false,
+    onRefreshWanted: () -> Unit = {},
+    onBatchSearchWanted: (List<WantedItem>) -> Unit = {},
+    isGridView: Boolean = false,
+    onToggleGridView: () -> Unit = {},
+    initialSubTab: String? = null,
+    onConsumeSubTab: () -> Unit = {},
     isLoadingLibrary: Boolean,
     libraryStatus: String?,
     seasonEpisodes: Map<String, List<SeriesEpisode>> = emptyMap(),
@@ -140,6 +158,11 @@ fun LibraryScreen(
     onManualSearchMovie: (LibraryMovie) -> Unit = {},
     onRefreshMovie: (LibraryMovie) -> Unit,
     onDeleteMovie: (LibraryMovie, Boolean, Boolean) -> Unit,
+    onRssSync: (ServiceType) -> Unit = {},
+    onRenameSeries: (LibrarySeries) -> Unit = {},
+    onRenameMovie: (LibraryMovie) -> Unit = {},
+    onRescanSeries: (LibrarySeries) -> Unit = {},
+    onRescanMovie: (LibraryMovie) -> Unit = {},
     releasesTitle: String? = null,
     releases: List<ReleaseCandidate> = emptyList(),
     isLoadingReleases: Boolean = false,
@@ -165,15 +188,34 @@ fun LibraryScreen(
     onUpdateSeriesMonitorMode: (LibrarySeries, SeriesMonitorMode) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
-    var tab by remember { mutableStateOf(LibraryTab.SERIES) }
-    var isGridView by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var tabName by rememberSaveable { mutableStateOf(LibraryTab.SERIES.name) }
+    val tab = remember(tabName) { runCatching { LibraryTab.valueOf(tabName) }.getOrDefault(LibraryTab.SERIES) }
+    var query by rememberSaveable { mutableStateOf("") }
     var seriesFilter by remember { mutableStateOf(SeriesFilter.ALL) }
     var movieFilter by remember { mutableStateOf(MovieFilter.ALL) }
     var sort by remember { mutableStateOf(LibrarySort.TITLE) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
 
     var selectedSeries by remember { mutableStateOf<LibrarySeries?>(null) }
     var selectedMovie by remember { mutableStateOf<LibraryMovie?>(null) }
+
+    val episodeQueueMap = remember(liveQueue) {
+        liveQueue.filter { it.source == ServiceType.SONARR && it.episodeId != null }
+            .associateBy { it.episodeId!! }
+    }
+    val movieQueueMap = remember(liveQueue) {
+        liveQueue.filter { it.source == ServiceType.RADARR && it.movieId != null }
+            .associateBy { it.movieId!! }
+    }
+
+    LaunchedEffect(initialSubTab) {
+        if (!initialSubTab.isNullOrBlank()) {
+            runCatching { LibraryTab.valueOf(initialSubTab) }.getOrNull()?.let { target ->
+                tabName = target.name
+            }
+            onConsumeSubTab()
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (seriesList.isEmpty() && moviesList.isEmpty()) {
@@ -186,61 +228,75 @@ fun LibraryScreen(
     val liveSelectedMovie = selectedMovie?.let { sel -> moviesList.firstOrNull { it.id == sel.id } }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Header & Top Segmented Pills
-        Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 10.dp)) {
+        // Compact Header & Segmented Pills
+        Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Library", style = MaterialTheme.typography.headlineSmall)
-                if (tab != LibraryTab.ADD) {
-                    Row {
-                        IconButton(onClick = { isGridView = !isGridView }) {
+                if (tab == LibraryTab.SERIES || tab == LibraryTab.MOVIES) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onToggleGridView, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 imageVector = if (isGridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
                                 contentDescription = "Toggle Grid/List",
-                                tint = ObsidianTokens.Cyan
+                                tint = ObsidianTokens.Cyan,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                        IconButton(onClick = onRefreshLibrary) {
+                        IconButton(onClick = onRefreshLibrary, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = "Refresh Library",
-                                tint = ObsidianTokens.Cyan
+                                tint = ObsidianTokens.Cyan,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                } else if (tab == LibraryTab.WANTED) {
+                    IconButton(onClick = onRefreshWanted, modifier = Modifier.size(36.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Wanted",
+                            tint = ObsidianTokens.Amber,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LibraryTab.entries.forEach { t ->
+            Spacer(Modifier.height(4.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(LibraryTab.entries) { t ->
                     val accent = when (t) {
                         LibraryTab.SERIES -> ObsidianTokens.Cyan
                         LibraryTab.MOVIES -> ObsidianTokens.Emerald
+                        LibraryTab.WANTED -> ObsidianTokens.Amber
                         LibraryTab.ADD -> ObsidianTokens.Violet
                     }
-                    FilterChip(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        label = {
-                            Text(
-                                text = when (t) {
-                                    LibraryTab.SERIES -> "Series (${seriesList.size})"
-                                    LibraryTab.MOVIES -> "Movies (${moviesList.size})"
-                                    LibraryTab.ADD -> "Add"
-                                },
-                                fontSize = 12.sp
-                            )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = accent.copy(alpha = 0.16f),
-                            selectedLabelColor = accent,
-                            containerColor = ObsidianTokens.CardSurfaceSolid,
-                            labelColor = ObsidianTokens.TextSecondary
+                    Surface(
+                        onClick = { tabName = t.name },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (tab == t) accent.copy(alpha = 0.16f) else ObsidianTokens.CardSurfaceSolid,
+                        border = BorderStroke(
+                            1.dp,
+                            if (tab == t) accent.copy(alpha = 0.4f) else ObsidianTokens.CardBorder
                         )
-                    )
+                    ) {
+                        Text(
+                            text = when (t) {
+                                LibraryTab.SERIES -> "Series (${seriesList.size})"
+                                LibraryTab.MOVIES -> "Movies (${moviesList.size})"
+                                LibraryTab.WANTED -> "Wanted (${wantedMissing.size + wantedCutoff.size})"
+                                LibraryTab.ADD -> "Add"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = if (tab == t) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (tab == t) accent else ObsidianTokens.TextSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             }
 
@@ -274,6 +330,16 @@ fun LibraryScreen(
                 onConfirmAdd = onConfirmAdd
             )
 
+            LibraryTab.WANTED -> {
+                WantedTabContent(
+                    missing = wantedMissing,
+                    cutoff = wantedCutoff,
+                    isLoading = isLoadingWanted,
+                    onRefresh = onRefreshWanted,
+                    onBatchSearch = onBatchSearchWanted
+                )
+            }
+
             LibraryTab.SERIES -> {
                 val filtered = remember(seriesList, seriesFilter, sort, query) {
                     val base = when (seriesFilter) {
@@ -294,7 +360,15 @@ fun LibraryScreen(
                 LibraryControlsBar(
                     query = query,
                     onQueryChange = { query = it },
-                    placeholder = "Filter series…",
+                    placeholder = "Search series…",
+                    activeFilterLabel = if (seriesFilter != SeriesFilter.ALL || sort != LibrarySort.TITLE) {
+                        listOfNotNull(
+                            seriesFilter.takeIf { it != SeriesFilter.ALL }?.label,
+                            sort.takeIf { it != LibrarySort.TITLE }?.label
+                        ).joinToString(" • ")
+                    } else null,
+                    showFilters = showFilters,
+                    onToggleFilters = { showFilters = !showFilters },
                     sort = sort,
                     onSortChange = { sort = it },
                     filterContent = {
@@ -393,7 +467,15 @@ fun LibraryScreen(
                 LibraryControlsBar(
                     query = query,
                     onQueryChange = { query = it },
-                    placeholder = "Filter movies…",
+                    placeholder = "Search movies…",
+                    activeFilterLabel = if (movieFilter != MovieFilter.ALL || sort != LibrarySort.TITLE) {
+                        listOfNotNull(
+                            movieFilter.takeIf { it != MovieFilter.ALL }?.label,
+                            sort.takeIf { it != LibrarySort.TITLE }?.label
+                        ).joinToString(" • ")
+                    } else null,
+                    showFilters = showFilters,
+                    onToggleFilters = { showFilters = !showFilters },
                     sort = sort,
                     onSortChange = { sort = it },
                     filterContent = {
@@ -435,6 +517,7 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filtered, key = { it.id }) { movie ->
+                                val qItem = movieQueueMap[movie.id]
                                 PosterGridTile(
                                     loader = posterLoader,
                                     url = movie.posterUrl,
@@ -442,8 +525,16 @@ fun LibraryScreen(
                                     title = movie.title,
                                     apiKey = radarrConfig.apiKey,
                                     allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
-                                    badge = if (movie.hasFile) Formatters.bytes(movie.sizeOnDisk) else "Missing",
-                                    accentColor = if (movie.hasFile) ObsidianTokens.Emerald else ObsidianTokens.Amber,
+                                    badge = when {
+                                        movie.hasFile -> Formatters.bytes(movie.sizeOnDisk)
+                                        qItem != null -> qItem.displayLabel
+                                        else -> "Missing"
+                                    },
+                                    accentColor = when {
+                                        movie.hasFile -> ObsidianTokens.Emerald
+                                        qItem != null -> ObsidianTokens.Cyan
+                                        else -> ObsidianTokens.Amber
+                                    },
                                     onClick = { selectedMovie = movie }
                                 )
                             }
@@ -461,6 +552,7 @@ fun LibraryScreen(
                             items(filtered, key = { it.id }) { movie ->
                                 MovieBentoRow(
                                     movie = movie,
+                                    queueItem = movieQueueMap[movie.id],
                                     loader = posterLoader,
                                     apiKey = radarrConfig.apiKey,
                                     allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
@@ -482,6 +574,7 @@ fun LibraryScreen(
             apiKey = sonarrConfig.apiKey,
             allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
             seasonEpisodes = seasonEpisodes,
+            episodeQueueMap = episodeQueueMap,
             loadingSeasonKey = loadingSeasonKey,
             onDismiss = { selectedSeries = null },
             onToggleMonitored = { onToggleSeriesMonitored(series) },
@@ -493,6 +586,9 @@ fun LibraryScreen(
             onManualSearchEpisode = onManualSearchEpisode,
             onUpdateMonitorMode = { mode -> onUpdateSeriesMonitorMode(series, mode) },
             onRefresh = { onRefreshSeries(series) },
+            onRescan = { onRescanSeries(series) },
+            onRename = { onRenameSeries(series) },
+            onRssSync = { onRssSync(ServiceType.SONARR) },
             onDelete = { deleteFiles, addExclusion ->
                 onDeleteSeries(series, deleteFiles, addExclusion)
                 selectedSeries = null
@@ -503,6 +599,7 @@ fun LibraryScreen(
     liveSelectedMovie?.let { movie ->
         MovieDetailsSheet(
             movie = movie,
+            queueItem = movieQueueMap[movie.id],
             loader = posterLoader,
             apiKey = radarrConfig.apiKey,
             allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
@@ -511,6 +608,9 @@ fun LibraryScreen(
             onSearch = { onSearchMovie(movie) },
             onManualSearch = { onManualSearchMovie(movie) },
             onRefresh = { onRefreshMovie(movie) },
+            onRescan = { onRescanMovie(movie) },
+            onRename = { onRenameMovie(movie) },
+            onRssSync = { onRssSync(ServiceType.RADARR) },
             onDelete = { deleteFiles, addExclusion ->
                 onDeleteMovie(movie, deleteFiles, addExclusion)
                 selectedMovie = null
@@ -534,38 +634,285 @@ private fun LibraryControlsBar(
     query: String,
     onQueryChange: (String) -> Unit,
     placeholder: String,
+    activeFilterLabel: String?,
+    showFilters: Boolean,
+    onToggleFilters: () -> Unit,
     sort: LibrarySort,
     onSortChange: (LibrarySort) -> Unit,
     filterContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
 ) {
-    Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(placeholder, color = ObsidianTokens.TextMuted) },
-            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianTokens.Cyan) },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
-        )
-        Spacer(Modifier.height(6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), content = filterContent)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(LibrarySort.entries) { s ->
-                FilterChip(
-                    selected = sort == s,
-                    onClick = { onSortChange(s) },
-                    label = { Text("Sort: ${s.label}", fontSize = 10.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = ObsidianTokens.EmeraldDim,
-                        selectedLabelColor = ObsidianTokens.Emerald,
-                        containerColor = ObsidianTokens.Surface,
-                        labelColor = ObsidianTokens.TextMuted
+    Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = ObsidianTokens.CardSurfaceSolid,
+                border = BorderStroke(1.dp, ObsidianTokens.CardBorder)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = ObsidianTokens.Cyan,
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(Modifier.width(8.dp))
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = placeholder,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianTokens.TextMuted,
+                                maxLines = 1
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = onQueryChange,
+                            singleLine = true,
+                            textStyle = TextStyle(fontSize = 13.sp, color = ObsidianTokens.TextPrimary),
+                            cursorBrush = SolidColor(ObsidianTokens.Cyan),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }, modifier = Modifier.size(24.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = ObsidianTokens.TextMuted,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            val filterActive = showFilters || activeFilterLabel != null
+            Surface(
+                onClick = onToggleFilters,
+                modifier = Modifier.height(40.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = if (filterActive) ObsidianTokens.CyanDim else ObsidianTokens.CardSurfaceSolid,
+                border = BorderStroke(
+                    1.dp,
+                    if (filterActive) ObsidianTokens.Cyan.copy(alpha = 0.4f) else ObsidianTokens.CardBorder
                 )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Filters & Sort",
+                        tint = if (filterActive) ObsidianTokens.Cyan else ObsidianTokens.TextSecondary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    if (!activeFilterLabel.isNullOrBlank()) {
+                        Text(
+                            text = activeFilterLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = ObsidianTokens.Cyan,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(4.dp))
+        if (showFilters) {
+            Spacer(Modifier.height(4.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), content = filterContent)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(LibrarySort.entries) { s ->
+                    FilterChip(
+                        selected = sort == s,
+                        onClick = { onSortChange(s) },
+                        label = { Text("Sort: ${s.label}", fontSize = 10.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ObsidianTokens.EmeraldDim,
+                            selectedLabelColor = ObsidianTokens.Emerald,
+                            containerColor = ObsidianTokens.Surface,
+                            labelColor = ObsidianTokens.TextMuted
+                        )
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WantedTabContent(
+    missing: List<WantedItem>,
+    cutoff: List<WantedItem>,
+    isLoading: Boolean,
+    onRefresh: () -> Unit,
+    onBatchSearch: (List<WantedItem>) -> Unit
+) {
+    var showCutoff by rememberSaveable { mutableStateOf(false) }
+    var selectedKeys by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(Unit) {
+        if (missing.isEmpty() && cutoff.isEmpty()) {
+            onRefresh()
+        }
+    }
+
+    val activeItems = if (showCutoff) cutoff else missing
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Surface(
+                    onClick = {
+                        showCutoff = false
+                        selectedKeys = emptySet()
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (!showCutoff) ObsidianTokens.AmberDim else ObsidianTokens.CardSurfaceSolid,
+                    border = BorderStroke(1.dp, if (!showCutoff) ObsidianTokens.Amber.copy(alpha = 0.4f) else ObsidianTokens.CardBorder)
+                ) {
+                    Text(
+                        text = "Missing (${missing.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (!showCutoff) ObsidianTokens.Amber else ObsidianTokens.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+                Surface(
+                    onClick = {
+                        showCutoff = true
+                        selectedKeys = emptySet()
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (showCutoff) ObsidianTokens.VioletDim else ObsidianTokens.CardSurfaceSolid,
+                    border = BorderStroke(1.dp, if (showCutoff) ObsidianTokens.Violet.copy(alpha = 0.4f) else ObsidianTokens.CardBorder)
+                ) {
+                    Text(
+                        text = "Cutoff Unmet (${cutoff.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (showCutoff) ObsidianTokens.Violet else ObsidianTokens.TextSecondary,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            if (selectedKeys.isNotEmpty()) {
+                Surface(
+                    onClick = {
+                        val chosen = activeItems.filter { "${it.source.name}:${it.id}" in selectedKeys }
+                        onBatchSearch(chosen)
+                        selectedKeys = emptySet()
+                    },
+                    shape = RoundedCornerShape(8.dp),
+                    color = ObsidianTokens.CyanDim,
+                    border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.4f))
+                ) {
+                    Text(
+                        text = "Search (${selectedKeys.size})",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ObsidianTokens.Cyan,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+        }
+
+        PullToRefreshBox(
+            isRefreshing = isLoading,
+            onRefresh = onRefresh,
+            modifier = Modifier.fillMaxSize()
+        ) {
+            if (activeItems.isEmpty()) {
+                EmptyLibraryCard(
+                    if (showCutoff) "No cutoff-unmet upgrades waiting right now."
+                    else "No missing episodes or movies reported."
+                )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(
+                        start = ObsidianTokens.ScreenPadding,
+                        end = ObsidianTokens.ScreenPadding,
+                        bottom = ObsidianTokens.ScreenPadding
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(activeItems, key = { "${it.source.name}:${it.id}" }) { item ->
+                        val key = "${item.source.name}:${item.id}"
+                        val checked = key in selectedKeys
+                        val accent = if (item.source == ServiceType.SONARR) ObsidianTokens.Cyan else ObsidianTokens.Emerald
+                        BentoCard(
+                            contentPadding = 10.dp,
+                            onClick = {
+                                selectedKeys = if (checked) selectedKeys - key else selectedKeys + key
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selectedKeys = if (it) selectedKeys + key else selectedKeys - key
+                                    }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ObsidianTokens.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianTokens.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    TabularText(
+                                        text = "${item.source.label}${if (item.airDate.isNotBlank()) " • ${item.airDate}" else ""}",
+                                        style = TextStyle(fontSize = 10.sp, color = accent)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onBatchSearch(listOf(item)) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Search", tint = accent, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -735,6 +1082,7 @@ private fun SeriesBentoRow(
 @Composable
 private fun MovieBentoRow(
     movie: LibraryMovie,
+    queueItem: LiveQueueItem? = null,
     loader: PosterLoader,
     apiKey: String?,
     allowSelfSignedTls: Boolean,
@@ -744,6 +1092,7 @@ private fun MovieBentoRow(
     val accent = when {
         !movie.monitored -> ObsidianTokens.TextMuted
         movie.hasFile -> ObsidianTokens.Emerald
+        queueItem != null -> ObsidianTokens.Cyan
         else -> ObsidianTokens.Amber
     }
     BentoCard(onClick = onClick, contentPadding = 10.dp) {
@@ -781,7 +1130,13 @@ private fun MovieBentoRow(
                 TabularText(
                     text = buildString {
                         if (movie.year != null) append("${movie.year} • ")
-                        append(if (movie.hasFile) "Downloaded • ${Formatters.bytes(movie.sizeOnDisk)}" else "Missing")
+                        append(
+                            when {
+                                movie.hasFile -> "Downloaded • ${Formatters.bytes(movie.sizeOnDisk)}"
+                                queueItem != null -> queueItem.displayLabel
+                                else -> "Missing"
+                            }
+                        )
                     },
                     style = TextStyle(fontSize = 11.sp, color = accent)
                 )
@@ -814,6 +1169,7 @@ private fun SeriesDetailsSheet(
     apiKey: String?,
     allowSelfSignedTls: Boolean,
     seasonEpisodes: Map<String, List<SeriesEpisode>>,
+    episodeQueueMap: Map<Int, LiveQueueItem> = emptyMap(),
     loadingSeasonKey: String?,
     onDismiss: () -> Unit,
     onToggleMonitored: () -> Unit,
@@ -825,6 +1181,9 @@ private fun SeriesDetailsSheet(
     onManualSearchEpisode: (SeriesEpisode) -> Unit,
     onUpdateMonitorMode: (SeriesMonitorMode) -> Unit = {},
     onRefresh: () -> Unit,
+    onRescan: () -> Unit = {},
+    onRename: () -> Unit = {},
+    onRssSync: () -> Unit = {},
     onDelete: (Boolean, Boolean) -> Unit
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -888,6 +1247,14 @@ private fun SeriesDetailsSheet(
                     DetailActionPill("Delete", Icons.Rounded.Delete, ObsidianTokens.Rose, Modifier.weight(1f)) {
                         confirmDelete = true
                     }
+                }
+            }
+
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickCommandChip("Rescan Files", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
+                    QuickCommandChip("Rename", ObsidianTokens.Emerald, Modifier.weight(1f), onRename)
+                    QuickCommandChip("RSS Sync", ObsidianTokens.Violet, Modifier.weight(1f), onRssSync)
                 }
             }
 
@@ -1010,17 +1377,19 @@ private fun SeriesDetailsSheet(
                             } else {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     episodes.forEach { ep ->
-                                        val dotColor = when (ep.state) {
-                                            EpisodeState.DOWNLOADED -> ObsidianTokens.Emerald
-                                            EpisodeState.MISSING -> ObsidianTokens.Amber
-                                            EpisodeState.UNAIRED -> ObsidianTokens.Cyan
-                                            EpisodeState.TBA, EpisodeState.UNMONITORED -> ObsidianTokens.TextMuted
+                                        val liveEpQueue = episodeQueueMap[ep.id]
+                                        val dotColor = when {
+                                            liveEpQueue != null && !ep.hasFile -> ObsidianTokens.Cyan
+                                            ep.state == EpisodeState.DOWNLOADED -> ObsidianTokens.Emerald
+                                            ep.state == EpisodeState.MISSING -> ObsidianTokens.Amber
+                                            ep.state == EpisodeState.UNAIRED -> ObsidianTokens.Cyan
+                                            else -> ObsidianTokens.TextMuted
                                         }
-                                        val labelColor = when (ep.state) {
-                                            EpisodeState.DOWNLOADED -> ObsidianTokens.Emerald
-                                            EpisodeState.MISSING -> ObsidianTokens.Amber
-                                            EpisodeState.UNAIRED -> ObsidianTokens.Cyan
-                                            EpisodeState.TBA, EpisodeState.UNMONITORED -> ObsidianTokens.TextMuted
+                                        val labelColor = dotColor
+                                        val statusLabel = if (liveEpQueue != null && !ep.hasFile) {
+                                            liveEpQueue.displayLabel
+                                        } else {
+                                            ep.statusText
                                         }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
@@ -1037,7 +1406,7 @@ private fun SeriesDetailsSheet(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 Text(
-                                                    text = ep.statusText,
+                                                    text = statusLabel,
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = labelColor
                                                 )
@@ -1104,6 +1473,7 @@ private fun SeriesDetailsSheet(
 @Composable
 private fun MovieDetailsSheet(
     movie: LibraryMovie,
+    queueItem: LiveQueueItem? = null,
     loader: PosterLoader,
     apiKey: String?,
     allowSelfSignedTls: Boolean,
@@ -1112,6 +1482,9 @@ private fun MovieDetailsSheet(
     onSearch: () -> Unit,
     onManualSearch: () -> Unit,
     onRefresh: () -> Unit,
+    onRescan: () -> Unit = {},
+    onRename: () -> Unit = {},
+    onRssSync: () -> Unit = {},
     onDelete: (Boolean, Boolean) -> Unit
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1139,9 +1512,19 @@ private fun MovieDetailsSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(movie.title, style = MaterialTheme.typography.titleMedium, color = ObsidianTokens.TextPrimary)
                     Spacer(Modifier.height(4.dp))
+                    val statusColor = when {
+                        movie.hasFile -> ObsidianTokens.Emerald
+                        queueItem != null -> ObsidianTokens.Cyan
+                        else -> ObsidianTokens.Amber
+                    }
+                    val statusText = when {
+                        movie.hasFile -> Formatters.bytes(movie.sizeOnDisk)
+                        queueItem != null -> queueItem.displayLabel
+                        else -> "Missing"
+                    }
                     TabularText(
-                        text = "${movie.year ?: ""} • ${if (movie.hasFile) Formatters.bytes(movie.sizeOnDisk) else "Missing"}",
-                        style = TextStyle(fontSize = 11.sp, color = if (movie.hasFile) ObsidianTokens.Emerald else ObsidianTokens.Amber)
+                        text = "${movie.year ?: ""} • $statusText",
+                        style = TextStyle(fontSize = 11.sp, color = statusColor)
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
@@ -1161,6 +1544,12 @@ private fun MovieDetailsSheet(
                 DetailActionPill("Delete", Icons.Rounded.Delete, ObsidianTokens.Rose, Modifier.weight(1f)) {
                     confirmDelete = true
                 }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QuickCommandChip("Rescan Files", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
+                QuickCommandChip("Rename", ObsidianTokens.Emerald, Modifier.weight(1f), onRename)
+                QuickCommandChip("RSS Sync", ObsidianTokens.Violet, Modifier.weight(1f), onRssSync)
             }
 
             if (!movie.overview.isNullOrBlank()) {
@@ -1184,6 +1573,32 @@ private fun MovieDetailsSheet(
                 onDelete(deleteFiles, addExclusion)
             }
         )
+    }
+}
+
+@Composable
+private fun QuickCommandChip(
+    label: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(32.dp),
+        shape = RoundedCornerShape(9.dp),
+        color = color.copy(alpha = 0.11f),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.28f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                maxLines = 1
+            )
+        }
     }
 }
 

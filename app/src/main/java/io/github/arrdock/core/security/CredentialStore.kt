@@ -30,6 +30,7 @@ interface CredentialStore {
     val appLockEnabled: StateFlow<Boolean>
     val localAlertsEnabled: StateFlow<Boolean>
     val accentTheme: StateFlow<AccentTheme>
+    val libraryGridView: StateFlow<Boolean>
 
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
@@ -38,6 +39,7 @@ interface CredentialStore {
     fun setAppLockEnabled(enabled: Boolean)
     fun setLocalAlertsEnabled(enabled: Boolean)
     fun setAccentTheme(theme: AccentTheme)
+    fun setLibraryGridView(enabled: Boolean)
     fun exportJson(passphrase: String? = null): String
     fun importJson(raw: String, passphrase: String? = null): Result<Int>
     fun getLastProfileId(type: ServiceType): Int?
@@ -78,6 +80,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     )
     override val accentTheme: StateFlow<AccentTheme> = _accentTheme.asStateFlow()
 
+    private val _libraryGridView = MutableStateFlow(prefs.getBoolean(KEY_LIBRARY_GRID_VIEW, false))
+    override val libraryGridView: StateFlow<Boolean> = _libraryGridView.asStateFlow()
+
     override fun getConfig(type: ServiceType): ServiceConfig =
         _configs.value[type] ?: ServiceConfig(type = type)
 
@@ -112,6 +117,11 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     override fun setAccentTheme(theme: AccentTheme) {
         prefs.edit().putString(KEY_ACCENT_THEME, theme.name).commit()
         _accentTheme.value = theme
+    }
+
+    override fun setLibraryGridView(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LIBRARY_GRID_VIEW, enabled).commit()
+        _libraryGridView.value = enabled
     }
 
     override fun exportJson(passphrase: String?): String {
@@ -164,6 +174,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _appLockEnabled.value = false
         _localAlertsEnabled.value = false
         _accentTheme.value = AccentTheme.CYAN
+        _libraryGridView.value = false
     }
 
     private fun loadAllConfigs(): Map<ServiceType, ServiceConfig> =
@@ -186,6 +197,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_APP_LOCK = "app_lock_enabled"
         private const val KEY_LOCAL_ALERTS = "local_alerts_enabled"
         private const val KEY_ACCENT_THEME = "accent_theme"
+        private const val KEY_LIBRARY_GRID_VIEW = "library_grid_view"
 
         private fun createEncryptedPrefsSafely(context: Context): SharedPreferences {
             return try {

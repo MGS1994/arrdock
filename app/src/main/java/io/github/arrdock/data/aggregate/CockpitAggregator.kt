@@ -7,9 +7,11 @@ import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.HistoryEvent
 import io.github.arrdock.core.model.JellyfinPulse
 import io.github.arrdock.core.model.JellyseerrRequest
+import io.github.arrdock.core.model.LiveQueueItem
 import io.github.arrdock.core.model.ProwlarrHealth
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.model.SystemHealthCheck
 import io.github.arrdock.core.model.TorrentItem
 import io.github.arrdock.core.model.TransferSummary
 import io.github.arrdock.core.security.CredentialStore
@@ -30,6 +32,8 @@ data class CockpitSnapshot(
     val torrents: List<TorrentItem> = emptyList(),
     val transfer: TransferSummary = TransferSummary(),
     val queueWarnings: List<ArrQueueWarning> = emptyList(),
+    val liveQueue: List<LiveQueueItem> = emptyList(),
+    val healthChecks: List<SystemHealthCheck> = emptyList(),
     val calendar: List<CalendarEntry> = emptyList(),
     val history: List<HistoryEvent> = emptyList(),
     val jellyfinPulse: JellyfinPulse = JellyfinPulse(),
@@ -72,8 +76,14 @@ class CockpitAggregator(
         val sonarrDisksDef = async { sonarr.getDiskSpace(sonarrCfg) }
         val radarrDisksDef = async { radarr.getDiskSpace(radarrCfg) }
 
+        val sonarrQueueDef = async { sonarr.getQueueItems(sonarrCfg) }
+        val radarrQueueDef = async { radarr.getQueueItems(radarrCfg) }
         val sonarrWarningsDef = async { sonarr.getQueueWarnings(sonarrCfg) }
         val radarrWarningsDef = async { radarr.getQueueWarnings(radarrCfg) }
+
+        val sonarrChecksDef = async { sonarr.getSystemHealthChecks(sonarrCfg) }
+        val radarrChecksDef = async { radarr.getSystemHealthChecks(radarrCfg) }
+        val prChecksDef = async { prowlarr.getSystemHealthChecks(prCfg) }
 
         val sonarrCalendarDef = async { sonarr.getUpcomingCalendar(sonarrCfg, 7) }
         val radarrCalendarDef = async { radarr.getUpcomingCalendar(radarrCfg, 7) }
@@ -102,12 +112,17 @@ class CockpitAggregator(
             ServiceType.BAZARR to bzHealthDef.await()
         )
 
+        val checks = (sonarrChecksDef.await() + radarrChecksDef.await() + prChecksDef.await())
+            .sortedBy { if (it.type.equals("error", ignoreCase = true)) 0 else 1 }
+
         CockpitSnapshot(
             health = healthMap,
             disks = disks,
             torrents = torrents,
             transfer = transfer,
             queueWarnings = sonarrWarningsDef.await() + radarrWarningsDef.await(),
+            liveQueue = sonarrQueueDef.await() + radarrQueueDef.await(),
+            healthChecks = checks,
             calendar = (sonarrCalendarDef.await() + radarrCalendarDef.await())
                 .sortedBy { it.date }
                 .take(8),

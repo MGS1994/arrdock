@@ -12,7 +12,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
 class JellyfinRepository {
     private val json = NetworkFactory.json
@@ -109,6 +111,7 @@ class JellyfinRepository {
                 null
             }
             JellyfinSessionInfo(
+                id = s.id.orEmpty(),
                 userName = s.userName.orEmpty().ifBlank { "Unknown" },
                 title = title,
                 deviceName = s.deviceName.orEmpty().ifBlank { "Device" },
@@ -144,7 +147,31 @@ class JellyfinRepository {
         )
     }
 
-    suspend fun scanLibrary(config: ServiceConfig): ApiResult<Unit> = withContext(Dispatchers.IO) {
+    suspend fun scanLibrary(config: ServiceConfig): ApiResult<Unit> =
+        postSessionOrLibrary(config, "/Library/Refresh")
+
+    suspend fun controlPlayback(config: ServiceConfig, sessionId: String, stop: Boolean): ApiResult<Unit> {
+        if (sessionId.isBlank()) return ApiResult.Error("Missing session ID")
+        val cmd = if (stop) "Stop" else "PlayPause"
+        return postSessionOrLibrary(config, "/Sessions/$sessionId/Playing/$cmd")
+    }
+
+    suspend fun sendMessage(
+        config: ServiceConfig,
+        sessionId: String,
+        text: String,
+        header: String = "ArrDock"
+    ): ApiResult<Unit> {
+        if (sessionId.isBlank()) return ApiResult.Error("Missing session ID")
+        val payload = "{\"Header\":\"${header.replace("\"", "\\\"")}\",\"Text\":\"${text.replace("\"", "\\\"")}\",\"TimeoutMs\":6000}"
+        return postSessionOrLibrary(config, "/Sessions/$sessionId/Message", jsonBody = payload)
+    }
+
+    private suspend fun postSessionOrLibrary(
+        config: ServiceConfig,
+        path: String,
+        jsonBody: String? = null
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext ApiResult.Error("Jellyfin is not configured")
         val urls = NetworkFactory.orderedUrls(ServiceType.JELLYFIN.name, config.candidateUrls())
         val connectTimeout = if (urls.size > 1) 2L else 10L
@@ -152,14 +179,19 @@ class JellyfinRepository {
         for (base in urls) {
             val res = runCatching {
                 val client = NetworkFactory.createClient(config.allowSelfSignedTls, 10L, connectTimeout)
+                val body = if (jsonBody != null) {
+                    jsonBody.toRequestBody("application/json; charset=utf-8".toMediaType())
+                } else {
+                    ByteArray(0).toRequestBody(null)
+                }
                 val req = Request.Builder()
-                    .url("$base/Library/Refresh")
+                    .url("$base$path")
                     .addHeader(
                         "Authorization",
-                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.6.0\", Token=\"${config.apiKey}\""
+                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.8.0\", Token=\"${config.apiKey}\""
                     )
                     .addHeader("X-Emby-Token", config.apiKey)
-                    .post(okhttp3.RequestBody.create(null, ByteArray(0)))
+                    .post(body)
                     .build()
                 client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) ApiResult.Success(Unit)
@@ -197,6 +229,7 @@ class JellyfinRepository {
 
     @Serializable
     private data class JellyfinSessionDto(
+        @SerialName("Id") val id: String? = null,
         @SerialName("UserName") val userName: String? = null,
         @SerialName("DeviceName") val deviceName: String? = null,
         @SerialName("Client") val client: String? = null,

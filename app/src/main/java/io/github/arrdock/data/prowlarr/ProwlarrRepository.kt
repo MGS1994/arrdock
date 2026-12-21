@@ -116,4 +116,25 @@ class ProwlarrRepository {
             is ApiResult.Error -> res
         }
     }
+
+    suspend fun getSystemHealthChecks(config: ServiceConfig): List<io.github.arrdock.core.model.SystemHealthCheck> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext emptyList()
+            when (val res = execute(config, "/api/v1/health")) {
+                is ApiResult.Success -> runCatching {
+                    json.parseToJsonElement(res.data).jsonArray.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val msg = obj["message"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                            ?: return@mapNotNull null
+                        io.github.arrdock.core.model.SystemHealthCheck(
+                            source = ServiceType.PROWLARR,
+                            type = obj["type"]?.jsonPrimitive?.contentOrNull ?: "warning",
+                            message = msg,
+                            wikiUrl = obj["wikiUrl"]?.jsonPrimitive?.contentOrNull
+                        )
+                    }
+                }.getOrDefault(emptyList())
+                is ApiResult.Error -> emptyList()
+            }
+        }
 }

@@ -153,6 +153,64 @@ data class ArrQueueWarning(
     val message: String?
 )
 
+data class LiveQueueItem(
+    val id: Int = 0,
+    val source: ServiceType,
+    val seriesId: Int? = null,
+    val episodeId: Int? = null,
+    val movieId: Int? = null,
+    val title: String = "",
+    val status: String = "",
+    val trackedStatus: String = "",
+    val trackedState: String = "",
+    val sizeBytes: Long = 0L,
+    val sizeLeftBytes: Long = 0L
+) {
+    val progressPercent: Int?
+        get() = if (sizeBytes > 0L) {
+            (((sizeBytes - sizeLeftBytes).coerceAtLeast(0L).toDouble() / sizeBytes.toDouble()) * 100.0)
+                .toInt().coerceIn(0, 100)
+        } else null
+
+    val displayLabel: String
+        get() {
+            val state = trackedState.lowercase()
+            val st = status.lowercase()
+            return when {
+                state == "importpending" -> "Waiting to Import"
+                state == "importblocked" -> "Import Blocked"
+                state == "importing" -> "Importing"
+                state == "imported" -> "Imported"
+                st == "downloading" -> progressPercent?.let { "Downloading $it%" } ?: "Downloading"
+                st == "queued" -> "Queued"
+                st == "paused" -> "Paused"
+                st == "warning" -> "Warning"
+                st == "failed" -> "Failed"
+                st == "completed" -> "Completed"
+                st.isNotBlank() -> st.replaceFirstChar { it.uppercase() }
+                else -> "In Queue"
+            }
+        }
+}
+
+data class SystemHealthCheck(
+    val source: ServiceType,
+    val type: String, // "error", "warning", "notice"
+    val message: String,
+    val wikiUrl: String? = null
+)
+
+data class WantedItem(
+    val id: Int,
+    val source: ServiceType,
+    val title: String,
+    val subtitle: String,
+    val airDate: String = "",
+    val isCutoffUnmet: Boolean = false,
+    val seriesId: Int? = null,
+    val seasonNumber: Int? = null
+)
+
 data class CalendarEntry(
     val source: ServiceType,
     val title: String,
@@ -174,6 +232,7 @@ data class ReleaseCandidate(
 )
 
 data class JellyfinSessionInfo(
+    val id: String = "",
     val userName: String,
     val title: String,
     val deviceName: String,
