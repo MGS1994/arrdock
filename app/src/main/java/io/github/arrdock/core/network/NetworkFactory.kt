@@ -26,11 +26,13 @@ object NetworkFactory {
         coerceInputValues = true
     }
 
-    private class InMemoryCookieJar : CookieJar {
+    private class ScopedCookieJar : CookieJar {
         private val store = ConcurrentHashMap<String, MutableList<Cookie>>()
 
+        private fun scopeKey(url: HttpUrl): String = "${url.scheme}://${url.host}:${url.port}"
+
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            val hostCookies = store.getOrPut(url.host) { mutableListOf() }
+            val hostCookies = store.getOrPut(scopeKey(url)) { mutableListOf() }
             synchronized(hostCookies) {
                 cookies.forEach { newCookie ->
                     hostCookies.removeAll { it.name == newCookie.name && it.path == newCookie.path }
@@ -40,7 +42,7 @@ object NetworkFactory {
         }
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
-            val hostCookies = store[url.host] ?: return emptyList()
+            val hostCookies = store[scopeKey(url)] ?: return emptyList()
             val now = System.currentTimeMillis()
             synchronized(hostCookies) {
                 hostCookies.removeAll { it.expiresAt < now }
@@ -49,7 +51,7 @@ object NetworkFactory {
         }
     }
 
-    private val sharedCookieJar = InMemoryCookieJar()
+    private val sharedCookieJar = ScopedCookieJar()
 
     // Remembers the last working base URL per logical service so Tailscale/remote switches stay instant.
     private val lastWorkingUrl = ConcurrentHashMap<String, String>()

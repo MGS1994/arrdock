@@ -1,20 +1,28 @@
 package io.github.arrdock
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
@@ -29,14 +37,19 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -44,14 +57,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.app.Activity
-import android.app.KeyguardManager
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTheme
 import io.github.arrdock.core.design.ObsidianTokens
@@ -70,7 +83,7 @@ private enum class ArrDockTab(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Rounded.Settings)
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var pendingMagnet by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,9 +92,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val vm: MainViewModel = viewModel()
-            val accentTheme by vm.accentTheme.collectAsState()
+            val accentTheme by vm.accentTheme.collectAsStateWithLifecycle()
             ObsidianTheme(accent = accentTheme) {
                 ArrDockRoot(
+                    activity = this,
                     vm = vm,
                     incomingMagnet = pendingMagnet,
                     onConsumeMagnet = { pendingMagnet = null }
@@ -107,89 +121,204 @@ class MainActivity : ComponentActivity() {
             pendingMagnet = candidate.substring(start).lineSequence().first().trim()
         }
     }
+
+    fun promptBiometricUnlock(onSuccess: () -> Unit, onError: (String) -> Unit) {
+        val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
+            BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        val canAuth = BiometricManager.from(this).canAuthenticate(authenticators)
+        if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            // No device lock enrolled — do not trap user out of their own app.
+            onSuccess()
+            return
+        }
+        val executor = ContextCompat.getMainExecutor(this)
+        val prompt = BiometricPrompt(
+            this,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    onError(errString.toString())
+                }
+            }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock ArrDock")
+            .setSubtitle("Verify identity to access your self-hosted stack")
+            .setAllowedAuthenticators(authenticators)
+            .build()
+        prompt.authenticate(info)
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ArrDockRoot(
+    activity: MainActivity,
     vm: MainViewModel = viewModel(),
     incomingMagnet: String? = null,
     onConsumeMagnet: () -> Unit = {}
 ) {
     val context = LocalContext.current
-    var activeTab by remember { mutableStateOf(ArrDockTab.COCKPIT) }
-    var focusService by remember { mutableStateOf<ServiceType?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    val snapshot by vm.snapshot.collectAsState()
-    val downHistory by vm.downHistory.collectAsState()
-    val upHistory by vm.upHistory.collectAsState()
-    val isManualRefreshing by vm.isManualRefreshing.collectAsState()
-    val isQueueRefreshing by vm.isQueueRefreshing.collectAsState()
-    val refreshConfirm by vm.refreshConfirm.collectAsState()
-    val configs by vm.configs.collectAsState()
-    val pollingSeconds by vm.pollingSeconds.collectAsState()
-    val autoCheckUpdates by vm.autoCheckUpdates.collectAsState()
-    val appLockEnabled by vm.appLockEnabled.collectAsState()
-    val localAlertsEnabled by vm.localAlertsEnabled.collectAsState()
-    val accentTheme by vm.accentTheme.collectAsState()
-    val torrentDetails by vm.torrentDetails.collectAsState()
-    val isLoadingTorrentDetails by vm.isLoadingTorrentDetails.collectAsState()
-
-    var isUnlocked by remember { mutableStateOf(false) }
-    val unlockLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            isUnlocked = true
-        }
+    var activeTabName by rememberSaveable { mutableStateOf(ArrDockTab.COCKPIT.name) }
+    val activeTab = remember(activeTabName) {
+        runCatching { ArrDockTab.valueOf(activeTabName) }.getOrDefault(ArrDockTab.COCKPIT)
+    }
+    var focusServiceName by rememberSaveable { mutableStateOf<String?>(null) }
+    val focusService = remember(focusServiceName) {
+        focusServiceName?.let { runCatching { ServiceType.valueOf(it) }.getOrNull() }
     }
 
-    LaunchedEffect(appLockEnabled) {
-        if (!appLockEnabled) {
-            isUnlocked = true
-        } else if (!isUnlocked) {
-            val km = context.getSystemService(KeyguardManager::class.java)
-            @Suppress("DEPRECATION")
-            val intent = km?.createConfirmDeviceCredentialIntent("Unlock ArrDock", "Verify identity to open your vault")
-            if (intent != null) {
-                unlockLauncher.launch(intent)
-            } else {
-                isUnlocked = true
+    val appLockEnabled by vm.appLockEnabled.collectAsStateWithLifecycle()
+    var isUnlocked by remember { mutableStateOf(!appLockEnabled) }
+    var isForeground by remember { mutableStateOf(true) }
+    var lockError by remember { mutableStateOf<String?>(null) }
+
+    // Pause polling on ON_STOP and re-lock when App Lock is enabled.
+    DisposableEffect(lifecycleOwner, appLockEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    isForeground = true
+                    if (!appLockEnabled) isUnlocked = true
+                    vm.setAppLifecycleActive(foreground = true, unlocked = isUnlocked)
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    isForeground = false
+                    if (appLockEnabled) isUnlocked = false
+                    vm.setAppLifecycleActive(foreground = false, unlocked = isUnlocked)
+                }
+                else -> Unit
             }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val seriesList by vm.seriesList.collectAsState()
-    val moviesList by vm.moviesList.collectAsState()
-    val isLoadingLibrary by vm.isLoadingLibrary.collectAsState()
-    val libraryStatus by vm.libraryStatus.collectAsState()
-    val seasonEpisodes by vm.seasonEpisodes.collectAsState()
-    val loadingSeasonKey by vm.loadingSeasonKey.collectAsState()
-    val releases by vm.releases.collectAsState()
-    val releasesTitle by vm.releasesTitle.collectAsState()
-    val isLoadingReleases by vm.isLoadingReleases.collectAsState()
+    LaunchedEffect(appLockEnabled, isUnlocked, isForeground) {
+        vm.setAppLifecycleActive(foreground = isForeground, unlocked = isUnlocked || !appLockEnabled)
+        if (appLockEnabled && !isUnlocked && isForeground) {
+            lockError = null
+            activity.promptBiometricUnlock(
+                onSuccess = {
+                    isUnlocked = true
+                    lockError = null
+                },
+                onError = { msg -> lockError = msg }
+            )
+        }
+    }
 
-    val searchType by vm.searchType.collectAsState()
-    val searchResults by vm.searchResults.collectAsState()
-    val isSearching by vm.isSearching.collectAsState()
-    val searchStatus by vm.searchStatus.collectAsState()
-    val addProfiles by vm.addProfiles.collectAsState()
-    val addFolders by vm.addFolders.collectAsState()
-    val preferredProfileId by vm.preferredProfileId.collectAsState()
-    val preferredFolder by vm.preferredFolder.collectAsState()
-    val isLoadingAddOptions by vm.isLoadingAddOptions.collectAsState()
+    // Strict security gate: NEVER render live cockpit/vault UI while locked.
+    if (appLockEnabled && !isUnlocked) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ObsidianTokens.Background)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BentoCard(accentGlow = ObsidianTokens.Cyan, contentPadding = 24.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = ObsidianTokens.Cyan,
+                        modifier = Modifier.size(36.dp)
+                    )
+                    Text("ArrDock Locked", style = MaterialTheme.typography.headlineSmall)
+                    Text(
+                        text = lockError ?: "Verify your identity to view your stack.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (lockError != null) ObsidianTokens.Rose else ObsidianTokens.TextSecondary
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            lockError = null
+                            activity.promptBiometricUnlock(
+                                onSuccess = { isUnlocked = true },
+                                onError = { msg -> lockError = msg }
+                            )
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CyanDim,
+                            contentColor = ObsidianTokens.Cyan
+                        )
+                    ) {
+                        Text("Unlock", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+        return
+    }
 
-    val testResult by vm.testResult.collectAsState()
-    val testInProgress by vm.testInProgress.collectAsState()
-    val backupStatus by vm.backupStatus.collectAsState()
+    val snapshot by vm.snapshot.collectAsStateWithLifecycle()
+    val downHistory by vm.downHistory.collectAsStateWithLifecycle()
+    val upHistory by vm.upHistory.collectAsStateWithLifecycle()
+    val isManualRefreshing by vm.isManualRefreshing.collectAsStateWithLifecycle()
+    val isQueueRefreshing by vm.isQueueRefreshing.collectAsStateWithLifecycle()
+    val refreshConfirm by vm.refreshConfirm.collectAsStateWithLifecycle()
+    val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
+    val configs by vm.configs.collectAsStateWithLifecycle()
+    val pollingSeconds by vm.pollingSeconds.collectAsStateWithLifecycle()
+    val autoCheckUpdates by vm.autoCheckUpdates.collectAsStateWithLifecycle()
+    val localAlertsEnabled by vm.localAlertsEnabled.collectAsStateWithLifecycle()
+    val accentTheme by vm.accentTheme.collectAsStateWithLifecycle()
+    val torrentDetails by vm.torrentDetails.collectAsStateWithLifecycle()
+    val isLoadingTorrentDetails by vm.isLoadingTorrentDetails.collectAsStateWithLifecycle()
 
-    val updateInfo by vm.updateInfo.collectAsState()
-    val showUpdatePopup by vm.showUpdatePopup.collectAsState()
-    val updateStatus by vm.updateStatus.collectAsState()
-    val updateProgress by vm.updateProgress.collectAsState()
+    val seriesList by vm.seriesList.collectAsStateWithLifecycle()
+    val moviesList by vm.moviesList.collectAsStateWithLifecycle()
+    val isLoadingLibrary by vm.isLoadingLibrary.collectAsStateWithLifecycle()
+    val libraryStatus by vm.libraryStatus.collectAsStateWithLifecycle()
+    val seasonEpisodes by vm.seasonEpisodes.collectAsStateWithLifecycle()
+    val loadingSeasonKey by vm.loadingSeasonKey.collectAsStateWithLifecycle()
+    val releases by vm.releases.collectAsStateWithLifecycle()
+    val releasesTitle by vm.releasesTitle.collectAsStateWithLifecycle()
+    val isLoadingReleases by vm.isLoadingReleases.collectAsStateWithLifecycle()
+
+    val searchType by vm.searchType.collectAsStateWithLifecycle()
+    val searchResults by vm.searchResults.collectAsStateWithLifecycle()
+    val isSearching by vm.isSearching.collectAsStateWithLifecycle()
+    val searchStatus by vm.searchStatus.collectAsStateWithLifecycle()
+    val addProfiles by vm.addProfiles.collectAsStateWithLifecycle()
+    val addFolders by vm.addFolders.collectAsStateWithLifecycle()
+    val preferredProfileId by vm.preferredProfileId.collectAsStateWithLifecycle()
+    val preferredFolder by vm.preferredFolder.collectAsStateWithLifecycle()
+    val isLoadingAddOptions by vm.isLoadingAddOptions.collectAsStateWithLifecycle()
+
+    val testResult by vm.testResult.collectAsStateWithLifecycle()
+    val testInProgress by vm.testInProgress.collectAsStateWithLifecycle()
+    val backupStatus by vm.backupStatus.collectAsStateWithLifecycle()
+
+    val updateInfo by vm.updateInfo.collectAsStateWithLifecycle()
+    val showUpdatePopup by vm.showUpdatePopup.collectAsStateWithLifecycle()
+    val updateStatus by vm.updateStatus.collectAsStateWithLifecycle()
+    val updateProgress by vm.updateProgress.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(errorMessage) {
+        val msg = errorMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            vm.clearErrorMessage()
+        }
+    }
 
     Scaffold(
         containerColor = ObsidianTokens.Background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             NavigationBar(
                 containerColor = ObsidianTokens.Surface,
@@ -199,15 +328,15 @@ private fun ArrDockRoot(
                     NavigationBarItem(
                         selected = activeTab == tab,
                         onClick = {
-                            if (tab != ArrDockTab.SETTINGS) focusService = null
-                            activeTab = tab
+                            if (tab != ArrDockTab.SETTINGS) focusServiceName = null
+                            activeTabName = tab.name
                         },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
                         label = { Text(tab.label) },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = ObsidianTokens.Cyan,
-                            selectedTextColor = ObsidianTokens.Cyan,
-                            indicatorColor = ObsidianTokens.CyanDim,
+                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                             unselectedIconColor = ObsidianTokens.TextMuted,
                             unselectedTextColor = ObsidianTokens.TextMuted
                         )
@@ -236,10 +365,10 @@ private fun ArrDockRoot(
                 onScanJellyfin = vm::scanJellyfinLibrary,
                 onTestProwlarr = vm::testAllProwlarrIndexers,
                 onOpenServiceSetup = { service ->
-                    focusService = service
-                    activeTab = ArrDockTab.SETTINGS
+                    focusServiceName = service.name
+                    activeTabName = ArrDockTab.SETTINGS.name
                 },
-                onOpenQueue = { activeTab = ArrDockTab.QUEUE },
+                onOpenQueue = { activeTabName = ArrDockTab.QUEUE.name },
                 modifier = mod
             )
             ArrDockTab.QUEUE -> QueueScreen(
@@ -251,8 +380,8 @@ private fun ArrDockRoot(
                 isLoadingTorrentDetails = isLoadingTorrentDetails,
                 onRefresh = vm::refreshQueueOnly,
                 onConfigureQbit = {
-                    focusService = ServiceType.QBITTORRENT
-                    activeTab = ArrDockTab.SETTINGS
+                    focusServiceName = ServiceType.QBITTORRENT.name
+                    activeTabName = ArrDockTab.SETTINGS.name
                 },
                 onTogglePauseAll = vm::togglePauseAll,
                 onReannounceStalled = vm::reannounceStalled,
@@ -313,8 +442,8 @@ private fun ArrDockRoot(
                 onRequestAddOptions = vm::loadAddOptions,
                 onConfirmAdd = vm::confirmAdd,
                 onConfigureService = { svc ->
-                    focusService = svc
-                    activeTab = ArrDockTab.SETTINGS
+                    focusServiceName = svc.name
+                    activeTabName = ArrDockTab.SETTINGS.name
                 },
                 onUpdateSeriesProfile = vm::updateSeriesProfile,
                 onUpdateMovieProfile = vm::updateMovieProfile,
@@ -340,7 +469,10 @@ private fun ArrDockRoot(
                 onClearTestResult = vm::clearTestResult,
                 onSetPollingSeconds = vm::setPollingSeconds,
                 onSetAutoCheckUpdates = vm::setAutoCheckUpdates,
-                onSetAppLockEnabled = vm::setAppLockEnabled,
+                onSetAppLockEnabled = { enabled ->
+                    vm.setAppLockEnabled(enabled)
+                    isUnlocked = true
+                },
                 onSetLocalAlertsEnabled = vm::setLocalAlertsEnabled,
                 onSetAccentTheme = vm::setAccentTheme,
                 onCheckUpdate = vm::checkForUpdate,
@@ -383,7 +515,7 @@ private fun ArrDockRoot(
             confirmButton = {
                 TextButton(onClick = {
                     vm.addMagnetLink(incomingMagnet, magnetCategory.trim())
-                    activeTab = ArrDockTab.QUEUE
+                    activeTabName = ArrDockTab.QUEUE.name
                     onConsumeMagnet()
                 }) {
                     Text("Add Torrent", color = ObsidianTokens.Cyan, fontWeight = FontWeight.SemiBold)

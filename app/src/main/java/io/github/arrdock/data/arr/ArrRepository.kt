@@ -126,13 +126,22 @@ class ArrRepository(private val type: ServiceType) {
         when (val res = get(config, "/api/v3/system/status")) {
             is ApiResult.Success -> {
                 val status = runCatching { json.decodeFromString<ArrStatusDto>(res.data) }.getOrNull()
-                ServiceHealth(
-                    type = type,
-                    configured = true,
-                    online = true,
-                    latencyMs = res.latencyMs,
-                    version = status?.version
-                )
+                if (status?.version.isNullOrBlank()) {
+                    ServiceHealth(
+                        type = type,
+                        configured = true,
+                        online = false,
+                        error = "Unexpected response from ${type.label} (expected system/status JSON)"
+                    )
+                } else {
+                    ServiceHealth(
+                        type = type,
+                        configured = true,
+                        online = true,
+                        latencyMs = res.latencyMs,
+                        version = status?.version
+                    )
+                }
             }
             is ApiResult.Error -> ServiceHealth(
                 type = type,

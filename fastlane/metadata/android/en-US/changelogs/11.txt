@@ -1,0 +1,9 @@
+ArrDock v1.7.1 (Security & Reliability Hardening)
+- App Lock now strictly gates UI rendering and polling behind an Obsidian lock screen using BiometricPrompt, re-locks on background, and preserves tab state across rotation
+- Self-updater now fails closed if SHA256SUMS.txt is missing or invalid, uses exact filename matching, deletes partial APKs on failure, handles pre-release tags, and uses a 120s download timeout
+- Locked down Speed widget broadcast with a signature permission and wrapped widget coroutines in goAsync()
+- CredentialStore now resets all flows synchronously on clearAll(), recovers from Keystore invalidation / AEADBadTagException, and reuses NetworkFactory.json
+- Isolated OkHttp cookies per service and deduplicated Dual-URL fallback logic
+- Tightened HTTP 200 checks (exact "Ok." on qBittorrent login, valid JSON version on Arr ping)
+- Lifecycle-aware polling (pauses in ON_STOP), proper CancellationException handling, serialized refresh() calls, and error snackbar feedback on failed actions
+- Release CI now runs unit tests and fails fast if signing secrets are missing

@@ -7,12 +7,14 @@ import androidx.security.crypto.MasterKey
 import io.github.arrdock.core.model.AccentTheme
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.network.NetworkFactory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.security.KeyStore
 
 @Serializable
 private data class BackupPayload(
@@ -50,9 +52,9 @@ interface CredentialStore {
  */
 class EncryptedCredentialStore(context: Context) : CredentialStore {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = NetworkFactory.json
 
-    private val prefs: SharedPreferences = createEncryptedPrefs(context)
+    private val prefs: SharedPreferences = createEncryptedPrefsSafely(context)
 
     private val _configs = MutableStateFlow(loadAllConfigs())
     override val configs: StateFlow<Map<ServiceType, ServiceConfig>> = _configs.asStateFlow()
@@ -155,9 +157,13 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     }
 
     override fun clearAll() {
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commit()
         _configs.value = ServiceType.entries.associateWith { ServiceConfig(type = it) }
         _pollingIntervalSeconds.value = 5
+        _autoCheckUpdates.value = true
+        _appLockEnabled.value = false
+        _localAlertsEnabled.value = false
+        _accentTheme.value = AccentTheme.CYAN
     }
 
     private fun loadAllConfigs(): Map<ServiceType, ServiceConfig> =
@@ -180,6 +186,20 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_APP_LOCK = "app_lock_enabled"
         private const val KEY_LOCAL_ALERTS = "local_alerts_enabled"
         private const val KEY_ACCENT_THEME = "accent_theme"
+
+        private fun createEncryptedPrefsSafely(context: Context): SharedPreferences {
+            return try {
+                createEncryptedPrefs(context)
+            } catch (_: Exception) {
+                // Recover cleanly from AEADBadTagException / Keystore invalidation after OS restore.
+                runCatching { context.deleteSharedPreferences(PREFS_FILE) }
+                runCatching {
+                    val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                    ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                }
+                createEncryptedPrefs(context)
+            }
+        }
 
         private fun createEncryptedPrefs(context: Context): SharedPreferences {
             val masterKey = MasterKey.Builder(context)

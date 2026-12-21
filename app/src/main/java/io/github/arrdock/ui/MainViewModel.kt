@@ -25,12 +25,14 @@ import io.github.arrdock.core.network.NetworkFactory
 import io.github.arrdock.core.notify.AlertsNotifier
 import io.github.arrdock.core.update.UpdateInfo
 import io.github.arrdock.data.aggregate.CockpitSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as ArrDockApp).container
@@ -155,6 +157,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isQueueRefreshing = MutableStateFlow(false)
     val isQueueRefreshing: StateFlow<Boolean> = _isQueueRefreshing.asStateFlow()
 
+    private val _errorMessage = MutableStateFlow<String?>(null)
+    val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
+
+    private var isAppInForeground = true
+    private var isUnlockedGate = true
+    private val refreshGeneration = AtomicLong(0L)
+
     init {
         viewModelScope.launch {
             if (autoCheckUpdates.value) {
@@ -162,48 +171,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
-            refresh(manual = false)
             while (isActive) {
                 val interval = pollingSeconds.value
-                if (interval <= 0) {
+                if (interval <= 0 || !isAppInForeground || !isUnlockedGate) {
                     delay(1000L)
                     continue
                 }
-                delay(interval * 1000L)
                 if (configs.value.values.any { it.isConfigured }) {
                     refresh(manual = false)
                 }
+                delay(interval * 1000L)
             }
         }
+    }
+
+    fun setAppLifecycleActive(foreground: Boolean, unlocked: Boolean) {
+        val wasActive = isAppInForeground && isUnlockedGate
+        isAppInForeground = foreground
+        isUnlockedGate = unlocked
+        if (foreground && unlocked && !wasActive && configs.value.values.any { it.isConfigured }) {
+            refresh(manual = false)
+        }
+    }
+
+    fun clearErrorMessage() {
+        _errorMessage.value = null
     }
 
     fun refreshManual() = refresh(manual = true)
 
     fun refresh(manual: Boolean = false) {
         if (!manual && isSyncInFlight) return
+        val gen = refreshGeneration.incrementAndGet()
         viewModelScope.launch {
             if (manual) _isManualRefreshing.value = true
             isSyncInFlight = true
             try {
                 val next = container.cockpitAggregator.refresh()
-                _snapshot.value = next
-                _downHistory.value = (_downHistory.value + next.transfer.dlSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
-                _upHistory.value = (_upHistory.value + next.transfer.ulSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
-                if (localAlertsEnabled.value) {
-                    AlertsNotifier.evaluateAndNotify(getApplication(), next)
-                }
-                if (manual) {
-                    _refreshConfirm.value = "Updated"
-                    launch {
-                        delay(1800L)
-                        _refreshConfirm.value = null
+                // Ignore stale responses if a newer refresh was triggered while this was in flight.
+                if (gen >= refreshGeneration.get()) {
+                    _snapshot.value = next
+                    _downHistory.value = (_downHistory.value + next.transfer.dlSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
+                    _upHistory.value = (_upHistory.value + next.transfer.ulSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
+                    if (localAlertsEnabled.value) {
+                        AlertsNotifier.evaluateAndNotify(getApplication(), next)
+                    }
+                    if (manual) {
+                        _refreshConfirm.value = "Updated"
+                        launch {
+                            delay(1800L)
+                            _refreshConfirm.value = null
+                        }
                     }
                 }
-            } catch (_: Throwable) {
-                if (manual) _refreshConfirm.value = "Sync failed"
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                if (manual) _errorMessage.value = e.message ?: "Refresh failed"
             } finally {
                 if (manual) _isManualRefreshing.value = false
-                isSyncInFlight = false
+                if (gen >= refreshGeneration.get()) isSyncInFlight = false
             }
         }
     }
@@ -219,8 +246,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     torrents = torrents,
                     transfer = transfer
                 )
-            } catch (_: Throwable) {
-                // Keep existing list on transient error
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _errorMessage.value = e.message ?: "Queue refresh failed"
             } finally {
                 _isQueueRefreshing.value = false
             }
@@ -231,16 +260,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
             val shouldPause = !_snapshot.value.transfer.allPaused
-            container.qbitRepository.setPaused(cfg, "all", shouldPause)
-            refresh(manual = false)
+            when (val res = container.qbitRepository.setPaused(cfg, "all", shouldPause)) {
+                is ApiResult.Success -> refresh(manual = false)
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
         }
     }
 
     fun toggleAltSpeed() {
         viewModelScope.launch {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
-            container.qbitRepository.toggleAltSpeed(cfg)
-            refresh(manual = false)
+            when (val res = container.qbitRepository.toggleAltSpeed(cfg)) {
+                is ApiResult.Success -> refresh(manual = false)
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
         }
     }
 
@@ -249,8 +282,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val repo = if (warn.source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
             val cfg = container.credentialStore.getConfig(warn.source)
-            repo.deleteQueueItem(cfg, warn.id, removeFromClient = true, blocklist = true)
-            refresh(manual = false)
+            when (val res = repo.deleteQueueItem(cfg, warn.id, removeFromClient = true, blocklist = true)) {
+                is ApiResult.Success -> refresh(manual = false)
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
         }
     }
 
@@ -306,8 +341,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleTorrentPause(item: TorrentItem) {
         viewModelScope.launch {
             val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
-            container.qbitRepository.setPaused(cfg, item.hash, pause = !item.isPaused)
-            refresh(manual = false)
+            when (val res = container.qbitRepository.setPaused(cfg, item.hash, pause = !item.isPaused)) {
+                is ApiResult.Success -> refreshQueueOnly()
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
         }
     }
 

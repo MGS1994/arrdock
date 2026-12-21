@@ -56,7 +56,6 @@
             android:label="ArrDock Speed">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="io.github.arrdock.widget.TOGGLE_ALT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

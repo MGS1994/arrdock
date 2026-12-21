@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import io.github.arrdock.BuildConfig
 import io.github.arrdock.core.network.ApiResult
 import io.github.arrdock.core.network.NetworkFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -29,13 +30,21 @@ data class UpdateInfo(
 )
 
 /**
- * Opt-in GitHub Releases update checker.
- * Never runs automatically in the background (zero telemetry / zero unsolicited traffic).
+ * GitHub Releases update checker with fail-closed SHA-256 verification.
  * In-app APK download & install is enabled only on the `github` flavor; `fdroid` builds keep updates to F-Droid.
  */
 class AppUpdater {
     private val json = NetworkFactory.json
-    private val client = NetworkFactory.createClient(allowSelfSignedTls = false, timeoutSeconds = 20)
+    private val metadataClient = NetworkFactory.createClient(
+        allowSelfSignedTls = false,
+        timeoutSeconds = 20,
+        connectTimeoutSeconds = 10
+    )
+    private val downloadClient = NetworkFactory.createClient(
+        allowSelfSignedTls = false,
+        timeoutSeconds = 120,
+        connectTimeoutSeconds = 15
+    )
 
     suspend fun checkForUpdate(
         githubRepo: String = BuildConfig.GITHUB_REPO,
@@ -49,8 +58,8 @@ class AppUpdater {
             .get()
             .build()
 
-        runCatching {
-            client.newCall(request).execute().use { resp ->
+        try {
+            metadataClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     return@withContext ApiResult.Error("GitHub API HTTP ${resp.code}", resp.code)
                 }
@@ -77,8 +86,10 @@ class AppUpdater {
                     )
                 )
             }
-        }.getOrElse {
-            ApiResult.Error(it.message ?: "Failed to check for updates")
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            ApiResult.Error(e.message ?: "Failed to check for updates")
         }
     }
 
@@ -93,6 +104,11 @@ class AppUpdater {
             return@withContext ApiResult.Error("In-app APK install is disabled in the F-Droid flavor.")
         }
 
+        // Fail closed: refuse to install without SHA256SUMS.txt + exact asset filename.
+        if (checksumsUrl.isNullOrBlank() || expectedFileName.isNullOrBlank()) {
+            return@withContext ApiResult.Error("Missing SHA256SUMS.txt metadata; refusing unverified APK install.")
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !context.packageManager.canRequestPackageInstalls()
         ) {
@@ -104,12 +120,16 @@ class AppUpdater {
             return@withContext ApiResult.Error("Grant 'Install unknown apps' permission and tap Update again.")
         }
 
+        val expectedHash = fetchExpectedSha256(checksumsUrl, expectedFileName)
+            ?: return@withContext ApiResult.Error("Could not verify SHA-256 checksum from release; update aborted.")
+
         val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val targetFile = File(updatesDir, "arrdock-update.apk")
 
-        runCatching {
+        try {
+            targetFile.delete()
             val request = Request.Builder().url(downloadUrl).get().build()
-            client.newCall(request).execute().use { resp ->
+            downloadClient.newCall(request).execute().use { resp ->
                 if (!resp.isSuccessful) {
                     return@withContext ApiResult.Error("APK download HTTP ${resp.code}", resp.code)
                 }
@@ -132,15 +152,10 @@ class AppUpdater {
                 }
             }
 
-            if (!checksumsUrl.isNullOrBlank() && !expectedFileName.isNullOrBlank()) {
-                val expectedHash = fetchExpectedSha256(checksumsUrl, expectedFileName)
-                if (expectedHash != null) {
-                    val actualHash = sha256Hex(targetFile)
-                    if (!actualHash.equals(expectedHash, ignoreCase = true)) {
-                        targetFile.delete()
-                        return@withContext ApiResult.Error("APK SHA-256 checksum mismatch! Update aborted.")
-                    }
-                }
+            val actualHash = sha256Hex(targetFile)
+            if (!actualHash.equals(expectedHash, ignoreCase = true)) {
+                targetFile.delete()
+                return@withContext ApiResult.Error("APK SHA-256 checksum mismatch! Update aborted.")
             }
 
             val uri = FileProvider.getUriForFile(
@@ -155,23 +170,39 @@ class AppUpdater {
             }
             context.startActivity(installIntent)
             ApiResult.Success(Unit)
-        }.getOrElse {
-            ApiResult.Error(it.message ?: "Failed to download/install update")
+        } catch (ce: CancellationException) {
+            targetFile.delete()
+            throw ce
+        } catch (e: Exception) {
+            targetFile.delete()
+            ApiResult.Error(e.message ?: "Failed to download/install update")
         }
     }
 
-    private fun fetchExpectedSha256(checksumsUrl: String, fileName: String): String? = runCatching {
-        val req = Request.Builder().url(checksumsUrl).get().build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            val lines = resp.body?.string().orEmpty().lineSequence()
-            lines.firstOrNull { it.trim().endsWith(fileName) }
-                ?.trim()
-                ?.split(Regex("\\s+"))
-                ?.firstOrNull()
-                ?.takeIf { it.length == 64 }
+    internal fun parseSha256Line(checksumsBody: String, fileName: String): String? {
+        for (rawLine in checksumsBody.lineSequence()) {
+            val parts = rawLine.trim().split(Regex("\\s+"))
+            if (parts.size < 2) continue
+            val hash = parts[0]
+            val candidateName = parts[1].removePrefix("*")
+            if (candidateName == fileName && hash.length == 64 && hash.all { it.isLetterOrDigit() }) {
+                return hash.lowercase()
+            }
         }
-    }.getOrNull()
+        return null
+    }
+
+    private fun fetchExpectedSha256(checksumsUrl: String, fileName: String): String? = try {
+        val req = Request.Builder().url(checksumsUrl).get().build()
+        metadataClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            parseSha256Line(resp.body?.string().orEmpty(), fileName)
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        null
+    }
 
     private fun sha256Hex(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -187,15 +218,45 @@ class AppUpdater {
     }
 
     internal fun isVersionNewer(candidate: String, current: String): Boolean {
-        val cParts = candidate.split(".", "-").mapNotNull { it.toIntOrNull() }
-        val curParts = current.split(".", "-").mapNotNull { it.toIntOrNull() }
-        val maxLen = maxOf(cParts.size, curParts.size)
+        val (candCore, candPre) = splitSemVer(candidate)
+        val (curCore, curPre) = splitSemVer(current)
+
+        val maxLen = maxOf(candCore.size, curCore.size)
         for (i in 0 until maxLen) {
-            val c = cParts.getOrElse(i) { 0 }
-            val cur = curParts.getOrElse(i) { 0 }
+            val c = candCore.getOrElse(i) { 0 }
+            val cur = curCore.getOrElse(i) { 0 }
             if (c != cur) return c > cur
         }
+
+        // Core versions equal: stable release > pre-release.
+        if (candPre == null && curPre == null) return false
+        if (candPre == null) return true
+        if (curPre == null) return false
+
+        val cParts = candPre.split(".")
+        val curParts = curPre.split(".")
+        val maxPre = maxOf(cParts.size, curParts.size)
+        for (i in 0 until maxPre) {
+            val cp = cParts.getOrNull(i) ?: return false
+            val curp = curParts.getOrNull(i) ?: return true
+            val ci = cp.toIntOrNull()
+            val curi = curp.toIntOrNull()
+            if (ci != null && curi != null) {
+                if (ci != curi) return ci > curi
+            } else if (cp != curp) {
+                return cp > curp
+            }
+        }
         return false
+    }
+
+    private fun splitSemVer(version: String): Pair<List<Int>, String?> {
+        val clean = version.trim().trimStart('v', 'V').substringBefore('+')
+        val dashIdx = clean.indexOf('-')
+        val coreStr = if (dashIdx >= 0) clean.substring(0, dashIdx) else clean
+        val preStr = if (dashIdx >= 0) clean.substring(dashIdx + 1).takeIf { it.isNotBlank() } else null
+        val core = coreStr.split(".").mapNotNull { it.toIntOrNull() }
+        return core to preStr
     }
 
     @Serializable
