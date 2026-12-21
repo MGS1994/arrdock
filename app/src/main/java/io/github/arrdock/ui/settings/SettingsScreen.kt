@@ -43,6 +43,7 @@ import io.github.arrdock.BuildConfig
 import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
+import io.github.arrdock.core.model.AccentTheme
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
@@ -55,6 +56,8 @@ fun SettingsScreen(
     pollingSeconds: Int,
     autoCheckUpdates: Boolean = true,
     appLockEnabled: Boolean = false,
+    localAlertsEnabled: Boolean = false,
+    accentTheme: AccentTheme = AccentTheme.CYAN,
     updateInfo: UpdateInfo?,
     updateStatus: String?,
     updateProgress: Float?,
@@ -67,6 +70,8 @@ fun SettingsScreen(
     onSetPollingSeconds: (Int) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit = {},
     onSetAppLockEnabled: (Boolean) -> Unit = {},
+    onSetLocalAlertsEnabled: (Boolean) -> Unit = {},
+    onSetAccentTheme: (AccentTheme) -> Unit = {},
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (UpdateInfo) -> Unit,
     onExportConfig: (String?) -> String,
@@ -195,6 +200,42 @@ fun SettingsScreen(
                             )
                         )
                     }
+                }
+            }
+        }
+
+        // Accent Theme & Local Alerts
+        item {
+            BentoCard {
+                Text("APPEARANCE & ALERTS", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AccentTheme.entries.forEach { theme ->
+                        val color = androidx.compose.ui.graphics.Color(theme.colorHex)
+                        FilterChip(
+                            selected = accentTheme == theme,
+                            onClick = { onSetAccentTheme(theme) },
+                            label = { Text(theme.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = color.copy(alpha = 0.2f),
+                                selectedLabelColor = color,
+                                containerColor = ObsidianTokens.CardSurfaceSolid,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Local Stack Alerts", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary)
+                        Text("Notify on low disk, stalled downloads & offline services", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    }
+                    Switch(checked = localAlertsEnabled, onCheckedChange = onSetLocalAlertsEnabled)
                 }
             }
         }

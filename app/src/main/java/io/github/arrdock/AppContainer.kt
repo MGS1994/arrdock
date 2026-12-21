@@ -8,7 +8,9 @@ import io.github.arrdock.core.security.EncryptedCredentialStore
 import io.github.arrdock.core.update.AppUpdater
 import io.github.arrdock.data.aggregate.CockpitAggregator
 import io.github.arrdock.data.arr.ArrRepository
+import io.github.arrdock.data.bazarr.BazarrRepository
 import io.github.arrdock.data.jellyfin.JellyfinRepository
+import io.github.arrdock.data.jellyseerr.JellyseerrRepository
 import io.github.arrdock.data.prowlarr.ProwlarrRepository
 import io.github.arrdock.data.qbittorrent.QBittorrentRepository
 
@@ -25,6 +27,8 @@ class AppContainer(context: Context) {
     val qbitRepository = QBittorrentRepository()
     val jellyfinRepository = JellyfinRepository()
     val prowlarrRepository = ProwlarrRepository()
+    val jellyseerrRepository = JellyseerrRepository()
+    val bazarrRepository = BazarrRepository()
 
     val cockpitAggregator = CockpitAggregator(
         credentialStore = credentialStore,
@@ -32,7 +36,9 @@ class AppContainer(context: Context) {
         radarr = radarrRepository,
         qbittorrent = qbitRepository,
         jellyfin = jellyfinRepository,
-        prowlarr = prowlarrRepository
+        prowlarr = prowlarrRepository,
+        jellyseerr = jellyseerrRepository,
+        bazarr = bazarrRepository
     )
 
     val appUpdater = AppUpdater()

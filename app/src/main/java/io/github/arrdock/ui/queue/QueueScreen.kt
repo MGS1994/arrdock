@@ -15,9 +15,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -95,18 +97,27 @@ fun QueueScreen(
     onDismissTorrentDetails: () -> Unit = {},
     onToggleSequential: (String) -> Unit = {},
     onSetDlLimit: (String, Long) -> Unit = { _, _ -> },
+    onSetUlLimit: (String, Long) -> Unit = { _, _ -> },
+    onSetCategory: (String, String) -> Unit = { _, _ -> },
+    onSetLocation: (String, String) -> Unit = { _, _ -> },
+    onBatchPause: (Set<String>, Boolean) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
     var filter by remember { mutableStateOf(QueueFilter.ALL) }
     var sort by remember { mutableStateOf(QueueSort.SPEED) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var selectedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
     var searchQuery by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<TorrentItem?>(null) }
     var selectedTorrent by remember { mutableStateOf<TorrentItem?>(null) }
 
+    val categories = remember(torrents) {
+        torrents.map { it.category }.filter { it.isNotBlank() }.distinct().sorted()
+    }
     val stalledCount = remember(torrents) { torrents.count { it.isStalled } }
 
-    val filtered = remember(torrents, filter, sort, searchQuery) {
+    val filtered = remember(torrents, filter, sort, searchQuery, selectedCategory) {
         val base = when (filter) {
             QueueFilter.ALL -> torrents
             QueueFilter.DOWNLOADING -> torrents.filter { it.isDownloading }
@@ -114,11 +125,12 @@ fun QueueScreen(
             QueueFilter.PAUSED -> torrents.filter { it.isPaused }
             QueueFilter.STALLED -> torrents.filter { it.isStalled }
         }
+        val byCat = if (selectedCategory.isNullOrBlank()) base else base.filter { it.category == selectedCategory }
         val searched = if (searchQuery.isBlank()) {
-            base
+            byCat
         } else {
             val q = searchQuery.trim()
-            base.filter { it.name.contains(q, ignoreCase = true) }
+            byCat.filter { it.name.contains(q, ignoreCase = true) }
         }
         when (sort) {
             QueueSort.SPEED -> searched.sortedByDescending { it.dlSpeed + it.ulSpeed }
@@ -185,6 +197,71 @@ fun QueueScreen(
                             labelColor = ObsidianTokens.TextMuted
                         )
                     )
+                }
+            }
+
+            if (categories.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = selectedCategory == null,
+                            onClick = { selectedCategory = null },
+                            label = { Text("All cats", fontSize = 10.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.VioletDim,
+                                selectedLabelColor = ObsidianTokens.Violet,
+                                containerColor = ObsidianTokens.Surface,
+                                labelColor = ObsidianTokens.TextMuted
+                            )
+                        )
+                    }
+                    items(categories) { cat ->
+                        FilterChip(
+                            selected = selectedCategory == cat,
+                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                            label = { Text(cat, fontSize = 10.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.VioletDim,
+                                selectedLabelColor = ObsidianTokens.Violet,
+                                containerColor = ObsidianTokens.Surface,
+                                labelColor = ObsidianTokens.TextMuted
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (selectedHashes.isNotEmpty()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(
+                        onClick = {
+                            onBatchPause(selectedHashes, true)
+                            selectedHashes = emptySet()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CyanDim,
+                            contentColor = ObsidianTokens.Cyan
+                        )
+                    ) { Text("Pause (${selectedHashes.size})", fontSize = 10.sp) }
+                    FilledTonalButton(
+                        onClick = {
+                            onBatchPause(selectedHashes, false)
+                            selectedHashes = emptySet()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(30.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.EmeraldDim,
+                            contentColor = ObsidianTokens.Emerald
+                        )
+                    ) { Text("Resume (${selectedHashes.size})", fontSize = 10.sp) }
+                    TextButton(onClick = { selectedHashes = emptySet() }, modifier = Modifier.height(30.dp)) {
+                        Text("Clear", fontSize = 10.sp, color = ObsidianTokens.TextMuted)
+                    }
                 }
             }
 
@@ -277,14 +354,34 @@ fun QueueScreen(
                                 onOpenTorrentDetails(torrent)
                             }
                         ) {
-                            Text(
-                                text = torrent.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = ObsidianTokens.TextPrimary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                val isSelected = torrent.hash in selectedHashes
+                                IconButton(
+                                    onClick = {
+                                        selectedHashes = if (isSelected) selectedHashes - torrent.hash else selectedHashes + torrent.hash
+                                    },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSelected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                        contentDescription = "Select torrent",
+                                        tint = if (isSelected) ObsidianTokens.Cyan else ObsidianTokens.TextMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Text(
+                                    text = torrent.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ObsidianTokens.TextPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             Spacer(Modifier.height(6.dp))
                             BentoProgressBar(progress = torrent.progress, color = barColor)
                             Spacer(Modifier.height(6.dp))
@@ -441,6 +538,63 @@ fun QueueScreen(
                                 )
                             }
                         }
+                    }
+
+                    Text("UPLOAD LIMIT", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0L to "Unlimited", 256 * 1024L to "256 KB/s", 1024 * 1024L to "1 MB/s").forEach { (limit, label) ->
+                            FilterChip(
+                                selected = details.ulLimitBytesPerSec == limit,
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSetUlLimit(item.hash, limit)
+                                },
+                                label = { Text(label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ObsidianTokens.EmeraldDim,
+                                    selectedLabelColor = ObsidianTokens.Emerald,
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextSecondary
+                                )
+                            )
+                        }
+                    }
+
+                    var catInput by remember(item.hash) { mutableStateOf(item.category) }
+                    var pathInput by remember(item.hash) { mutableStateOf(item.savePath) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = catInput,
+                            onValueChange = { catInput = it },
+                            label = { Text("Category", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(
+                            onClick = { onSetCategory(item.hash, catInput.trim()) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = ObsidianTokens.VioletDim,
+                                contentColor = ObsidianTokens.Violet
+                            )
+                        ) { Text("Set", fontSize = 11.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = pathInput,
+                            onValueChange = { pathInput = it },
+                            label = { Text("Save Path", fontSize = 10.sp) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FilledTonalButton(
+                            onClick = { onSetLocation(item.hash, pathInput.trim()) },
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = ObsidianTokens.CyanDim,
+                                contentColor = ObsidianTokens.Cyan
+                            )
+                        ) { Text("Move", fontSize = 11.sp) }
                     }
                 }
             }

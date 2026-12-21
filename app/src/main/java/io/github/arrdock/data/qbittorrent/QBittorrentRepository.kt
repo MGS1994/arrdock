@@ -199,7 +199,9 @@ class QBittorrentRepository {
                         sizeBytes = it.size,
                         ratio = it.ratio,
                         seeds = it.numSeeds,
-                        leechers = it.numLeechs
+                        leechers = it.numLeechs,
+                        category = it.category,
+                        savePath = it.savePath
                     )
                 }
             }.getOrDefault(emptyList())
@@ -334,6 +336,52 @@ class QBittorrentRepository {
             }
         }
 
+    suspend fun setTorrentUlLimit(config: ServiceConfig, hash: String, limitBytesPerSec: Long): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(
+                config,
+                "/api/v2/torrents/setUploadLimit",
+                mapOf("hashes" to hash, "limit" to limitBytesPerSec.coerceAtLeast(0L).toString())
+            )) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun setCategory(config: ServiceConfig, hashes: String, category: String): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(
+                config,
+                "/api/v2/torrents/setCategory",
+                mapOf("hashes" to hashes, "category" to category)
+            )) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun setLocation(config: ServiceConfig, hashes: String, location: String): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(
+                config,
+                "/api/v2/torrents/setLocation",
+                mapOf("hashes" to hashes, "location" to location)
+            )) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun addMagnet(config: ServiceConfig, magnetUrl: String, category: String = ""): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val fields = mutableMapOf("urls" to magnetUrl)
+            if (category.isNotBlank()) fields["category"] = category
+            when (val res = postForm(config, "/api/v2/torrents/add", fields)) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
     @Serializable
     private data class QBitPropsDto(
         @SerialName("dl_limit") val dlLimit: Long = 0L,
@@ -370,6 +418,8 @@ class QBittorrentRepository {
         val size: Long = 0L,
         val ratio: Double = 0.0,
         @SerialName("num_seeds") val numSeeds: Int = 0,
-        @SerialName("num_leechs") val numLeechs: Int = 0
+        @SerialName("num_leechs") val numLeechs: Int = 0,
+        val category: String = "",
+        @SerialName("save_path") val savePath: String = ""
     )
 }

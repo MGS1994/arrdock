@@ -5,7 +5,9 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.arrdock.ArrDockApp
 import io.github.arrdock.core.media.PosterLoader
+import io.github.arrdock.core.model.AccentTheme
 import io.github.arrdock.core.model.ArrQueueWarning
+import io.github.arrdock.core.model.JellyseerrRequest
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
@@ -20,6 +22,7 @@ import io.github.arrdock.core.model.TorrentDetails
 import io.github.arrdock.core.model.TorrentItem
 import io.github.arrdock.core.network.ApiResult
 import io.github.arrdock.core.network.NetworkFactory
+import io.github.arrdock.core.notify.AlertsNotifier
 import io.github.arrdock.core.update.UpdateInfo
 import io.github.arrdock.data.aggregate.CockpitSnapshot
 import kotlinx.coroutines.delay
@@ -36,6 +39,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val pollingSeconds: StateFlow<Int> = container.credentialStore.pollingIntervalSeconds
     val autoCheckUpdates: StateFlow<Boolean> = container.credentialStore.autoCheckUpdates
     val appLockEnabled: StateFlow<Boolean> = container.credentialStore.appLockEnabled
+    val localAlertsEnabled: StateFlow<Boolean> = container.credentialStore.localAlertsEnabled
+    val accentTheme: StateFlow<AccentTheme> = container.credentialStore.accentTheme
     val posterLoader: PosterLoader = container.posterLoader
 
     // Torrent details state
@@ -184,6 +189,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _snapshot.value = next
                 _downHistory.value = (_downHistory.value + next.transfer.dlSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
                 _upHistory.value = (_upHistory.value + next.transfer.ulSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
+                if (localAlertsEnabled.value) {
+                    AlertsNotifier.evaluateAndNotify(getApplication(), next)
+                }
                 if (manual) {
                     _refreshConfirm.value = "Updated"
                     launch {
@@ -676,6 +684,126 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         container.credentialStore.setAppLockEnabled(enabled)
     }
 
+    fun setLocalAlertsEnabled(enabled: Boolean) {
+        container.credentialStore.setLocalAlertsEnabled(enabled)
+    }
+
+    fun setAccentTheme(theme: AccentTheme) {
+        container.credentialStore.setAccentTheme(theme)
+    }
+
+    fun triggerImportRescan(source: ServiceType) {
+        viewModelScope.launch {
+            val repo = if (source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(source)
+            repo.triggerRescanDownloads(cfg)
+            _refreshConfirm.value = "Import scan queued"
+            refresh(manual = false)
+            delay(2000L)
+            _refreshConfirm.value = null
+        }
+    }
+
+    fun approveRequest(req: JellyseerrRequest) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.JELLYSEERR)
+            container.jellyseerrRepository.approveRequest(cfg, req.id)
+            _snapshot.value = _snapshot.value.copy(
+                pendingRequests = _snapshot.value.pendingRequests.filterNot { it.id == req.id }
+            )
+            refresh(manual = false)
+        }
+    }
+
+    fun declineRequest(req: JellyseerrRequest) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.JELLYSEERR)
+            container.jellyseerrRepository.declineRequest(cfg, req.id)
+            _snapshot.value = _snapshot.value.copy(
+                pendingRequests = _snapshot.value.pendingRequests.filterNot { it.id == req.id }
+            )
+            refresh(manual = false)
+        }
+    }
+
+    fun searchBazarrMissing() {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.BAZARR)
+            when (container.bazarrRepository.searchMissingSubtitles(cfg)) {
+                is ApiResult.Success -> _refreshConfirm.value = "Subtitle search started"
+                is ApiResult.Error -> _refreshConfirm.value = "Bazarr error"
+            }
+            delay(2000L)
+            _refreshConfirm.value = null
+        }
+    }
+
+    fun updateSeriesMonitorMode(series: LibrarySeries, mode: SeriesMonitorMode) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.updateSeriesMonitorMode(cfg, series.id, mode)) {
+                is ApiResult.Success -> {
+                    _seriesList.value = _seriesList.value.map {
+                        if (it.id == series.id) it.copy(monitored = mode != SeriesMonitorMode.NONE) else it
+                    }
+                    _libraryStatus.value = "${series.title}: ${mode.label}"
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
+    fun addMagnetLink(magnetUrl: String, category: String) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            when (container.qbitRepository.addMagnet(cfg, magnetUrl, category)) {
+                is ApiResult.Success -> {
+                    _refreshConfirm.value = "Magnet added"
+                    delay(400L)
+                    refreshQueueOnly()
+                }
+                is ApiResult.Error -> _refreshConfirm.value = "Magnet failed"
+            }
+            delay(2000L)
+            _refreshConfirm.value = null
+        }
+    }
+
+    fun setTorrentUlLimit(hash: String, limitBytesPerSec: Long) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.setTorrentUlLimit(cfg, hash, limitBytesPerSec)
+            _torrentDetails.value = _torrentDetails.value?.let {
+                if (it.hash == hash) it.copy(ulLimitBytesPerSec = limitBytesPerSec) else it
+            }
+        }
+    }
+
+    fun setTorrentCategory(hashes: String, category: String) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.setCategory(cfg, hashes, category)
+            refreshQueueOnly()
+        }
+    }
+
+    fun setTorrentLocation(hashes: String, location: String) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.setLocation(cfg, hashes, location)
+            refreshQueueOnly()
+        }
+    }
+
+    fun batchSetPaused(hashes: Set<String>, pause: Boolean) {
+        if (hashes.isEmpty()) return
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.setPaused(cfg, hashes.joinToString("|"), pause)
+            refreshQueueOnly()
+        }
+    }
+
     fun testConfig(config: ServiceConfig) {
         viewModelScope.launch {
             _testInProgress.value = true
@@ -686,6 +814,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ServiceType.QBITTORRENT -> container.qbitRepository.ping(config)
                 ServiceType.JELLYFIN -> container.jellyfinRepository.ping(config)
                 ServiceType.PROWLARR -> container.prowlarrRepository.ping(config)
+                ServiceType.JELLYSEERR -> container.jellyseerrRepository.ping(config)
+                ServiceType.BAZARR -> container.bazarrRepository.ping(config)
             }
             _testResult.value = if (health.online) {
                 val ver = health.version?.takeIf { it.isNotBlank() }?.let { " • v$it" }.orEmpty()

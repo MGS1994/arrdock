@@ -3,6 +3,7 @@ package io.github.arrdock.data.arr
 import io.github.arrdock.core.model.ArrQueueWarning
 import io.github.arrdock.core.model.CalendarEntry
 import io.github.arrdock.core.model.DiskInfo
+import io.github.arrdock.core.model.HistoryEvent
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
@@ -504,6 +505,48 @@ class ArrRepository(private val type: ServiceType) {
             is ApiResult.Error -> res
         }
     }
+
+    suspend fun triggerRescanDownloads(config: ServiceConfig): ApiResult<Unit> =
+        postCommand(config, buildJsonObject {
+            put("name", if (type == ServiceType.SONARR) "RefreshMonitoredDownloads" else "RefreshMonitoredDownloads")
+        })
+
+    suspend fun getRecentHistory(config: ServiceConfig, pageSize: Int = 6): List<HistoryEvent> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext emptyList()
+            when (val res = get(config, "/api/v3/history?pageSize=$pageSize&sortKey=date&sortDirection=descending")) {
+                is ApiResult.Success -> runCatching {
+                    val records = json.parseToJsonElement(res.data).jsonObject["records"]?.jsonArray ?: return@runCatching emptyList()
+                    records.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val title = obj["sourceTitle"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val ev = obj["eventType"]?.jsonPrimitive?.contentOrNull ?: "event"
+                        val date = obj["date"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)
+                        HistoryEvent(
+                            source = type,
+                            title = title,
+                            eventType = ev,
+                            date = date
+                        )
+                    }
+                }.getOrDefault(emptyList())
+                is ApiResult.Error -> emptyList()
+            }
+        }
+
+    suspend fun updateSeriesMonitorMode(config: ServiceConfig, seriesId: Int, mode: SeriesMonitorMode): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            val payload = buildJsonObject {
+                put("seriesId", seriesId)
+                put("monitoringOptions", buildJsonObject {
+                    put("monitor", mode.apiValue)
+                })
+            }
+            when (val res = post(config, "/api/v3/seasonpass", payload.toString())) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
 
     suspend fun getUpcomingCalendar(config: ServiceConfig, daysAhead: Int = 7): List<CalendarEntry> =
         withContext(Dispatchers.IO) {

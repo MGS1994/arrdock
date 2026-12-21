@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -26,6 +27,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,20 +71,51 @@ private enum class ArrDockTab(val label: String, val icon: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
+    private var pendingMagnet by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         enableEdgeToEdge()
         setContent {
-            ObsidianTheme {
-                ArrDockRoot()
+            val vm: MainViewModel = viewModel()
+            val accentTheme by vm.accentTheme.collectAsState()
+            ObsidianTheme(accent = accentTheme) {
+                ArrDockRoot(
+                    vm = vm,
+                    incomingMagnet = pendingMagnet,
+                    onConsumeMagnet = { pendingMagnet = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val candidate = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        }
+        if (!candidate.isNullOrBlank() && candidate.contains("magnet:?", ignoreCase = true)) {
+            val start = candidate.indexOf("magnet:?", ignoreCase = true)
+            pendingMagnet = candidate.substring(start).lineSequence().first().trim()
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
+private fun ArrDockRoot(
+    vm: MainViewModel = viewModel(),
+    incomingMagnet: String? = null,
+    onConsumeMagnet: () -> Unit = {}
+) {
     val context = LocalContext.current
     var activeTab by remember { mutableStateOf(ArrDockTab.COCKPIT) }
     var focusService by remember { mutableStateOf<ServiceType?>(null) }
@@ -97,6 +130,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
     val pollingSeconds by vm.pollingSeconds.collectAsState()
     val autoCheckUpdates by vm.autoCheckUpdates.collectAsState()
     val appLockEnabled by vm.appLockEnabled.collectAsState()
+    val localAlertsEnabled by vm.localAlertsEnabled.collectAsState()
+    val accentTheme by vm.accentTheme.collectAsState()
     val torrentDetails by vm.torrentDetails.collectAsState()
     val isLoadingTorrentDetails by vm.isLoadingTorrentDetails.collectAsState()
 
@@ -194,6 +229,10 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onToggleAltSpeed = vm::toggleAltSpeed,
                 onToggleTorrentPause = vm::toggleTorrentPause,
                 onRemoveQueueWarning = vm::removeQueueWarning,
+                onImportQueueWarning = vm::triggerImportRescan,
+                onApproveRequest = vm::approveRequest,
+                onDeclineRequest = vm::declineRequest,
+                onSearchBazarrMissing = vm::searchBazarrMissing,
                 onScanJellyfin = vm::scanJellyfinLibrary,
                 onTestProwlarr = vm::testAllProwlarrIndexers,
                 onOpenServiceSetup = { service ->
@@ -224,6 +263,10 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onDismissTorrentDetails = vm::clearTorrentDetails,
                 onToggleSequential = vm::toggleTorrentSequential,
                 onSetDlLimit = vm::setTorrentDlLimit,
+                onSetUlLimit = vm::setTorrentUlLimit,
+                onSetCategory = vm::setTorrentCategory,
+                onSetLocation = vm::setTorrentLocation,
+                onBatchPause = vm::batchSetPaused,
                 modifier = mod
             )
             ArrDockTab.LIBRARY -> LibraryScreen(
@@ -275,6 +318,7 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 },
                 onUpdateSeriesProfile = vm::updateSeriesProfile,
                 onUpdateMovieProfile = vm::updateMovieProfile,
+                onUpdateSeriesMonitorMode = vm::updateSeriesMonitorMode,
                 modifier = mod
             )
             ArrDockTab.SETTINGS -> SettingsScreen(
@@ -283,6 +327,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 pollingSeconds = pollingSeconds,
                 autoCheckUpdates = autoCheckUpdates,
                 appLockEnabled = appLockEnabled,
+                localAlertsEnabled = localAlertsEnabled,
+                accentTheme = accentTheme,
                 updateInfo = updateInfo,
                 updateStatus = updateStatus,
                 updateProgress = updateProgress,
@@ -295,6 +341,8 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 onSetPollingSeconds = vm::setPollingSeconds,
                 onSetAutoCheckUpdates = vm::setAutoCheckUpdates,
                 onSetAppLockEnabled = vm::setAppLockEnabled,
+                onSetLocalAlertsEnabled = vm::setLocalAlertsEnabled,
+                onSetAccentTheme = vm::setAccentTheme,
                 onCheckUpdate = vm::checkForUpdate,
                 onInstallUpdate = vm::installUpdate,
                 onExportConfig = vm::exportConfigJson,
@@ -305,6 +353,48 @@ private fun ArrDockRoot(vm: MainViewModel = viewModel()) {
                 modifier = mod
             )
         }
+    }
+
+    // Incoming magnet link dialog
+    if (!incomingMagnet.isNullOrBlank()) {
+        var magnetCategory by remember(incomingMagnet) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = onConsumeMagnet,
+            containerColor = ObsidianTokens.CardSurfaceSolid,
+            title = { Text("Add Magnet to qBittorrent", color = ObsidianTokens.TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = incomingMagnet.take(120),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ObsidianTokens.TextSecondary,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    OutlinedTextField(
+                        value = magnetCategory,
+                        onValueChange = { magnetCategory = it },
+                        label = { Text("Category (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.addMagnetLink(incomingMagnet, magnetCategory.trim())
+                    activeTab = ArrDockTab.QUEUE
+                    onConsumeMagnet()
+                }) {
+                    Text("Add Torrent", color = ObsidianTokens.Cyan, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onConsumeMagnet) {
+                    Text("Cancel", color = ObsidianTokens.TextSecondary)
+                }
+            }
+        )
     }
 
     // Sleek launch update bottom sheet

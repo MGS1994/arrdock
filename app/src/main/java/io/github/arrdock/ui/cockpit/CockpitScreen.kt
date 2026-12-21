@@ -64,6 +64,7 @@ import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.DiskWarningLevel
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.JellyfinPulse
+import io.github.arrdock.core.model.JellyseerrRequest
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentItem
 import io.github.arrdock.data.aggregate.CockpitSnapshot
@@ -81,6 +82,10 @@ fun CockpitScreen(
     onToggleAltSpeed: () -> Unit,
     onToggleTorrentPause: (TorrentItem) -> Unit,
     onRemoveQueueWarning: (ArrQueueWarning) -> Unit = {},
+    onImportQueueWarning: (ServiceType) -> Unit = {},
+    onApproveRequest: (JellyseerrRequest) -> Unit = {},
+    onDeclineRequest: (JellyseerrRequest) -> Unit = {},
+    onSearchBazarrMissing: () -> Unit = {},
     onScanJellyfin: () -> Unit = {},
     onTestProwlarr: () -> Unit = {},
     onOpenServiceSetup: (ServiceType) -> Unit,
@@ -495,12 +500,20 @@ fun CockpitScreen(
                                         )
                                     }
                                 }
-                                if (warn.id > 0) {
+                                Row {
                                     IconButton(
-                                        onClick = { onRemoveQueueWarning(warn) },
+                                        onClick = { onImportQueueWarning(warn.source) },
                                         modifier = Modifier.size(32.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove & Blocklist", tint = ObsidianTokens.Rose, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Refresh, contentDescription = "Retry Import", tint = ObsidianTokens.Cyan, modifier = Modifier.size(16.dp))
+                                    }
+                                    if (warn.id > 0) {
+                                        IconButton(
+                                            onClick = { onRemoveQueueWarning(warn) },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.Delete, contentDescription = "Remove & Blocklist", tint = ObsidianTokens.Rose, modifier = Modifier.size(16.dp))
+                                        }
                                     }
                                 }
                             }
@@ -611,6 +624,118 @@ fun CockpitScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            // Optional Jellyseerr Pending Requests Card
+            if (snapshot.pendingRequests.isNotEmpty()) {
+                item {
+                    BentoCard(accentGlow = ObsidianTokens.Violet) {
+                        Text(
+                            text = "PENDING REQUESTS (${snapshot.pendingRequests.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ObsidianTokens.Violet
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        snapshot.pendingRequests.take(4).forEachIndexed { idx, req ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(req.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("by ${req.requestedBy}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Surface(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onApproveRequest(req)
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = ObsidianTokens.EmeraldDim,
+                                        border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.35f))
+                                    ) {
+                                        Text("Approve", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                    }
+                                    Surface(
+                                        onClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onDeclineRequest(req)
+                                        },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = ObsidianTokens.RoseDim,
+                                        border = BorderStroke(1.dp, ObsidianTokens.Rose.copy(alpha = 0.35f))
+                                    ) {
+                                        Text("Decline", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Rose, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                    }
+                                }
+                            }
+                            if (idx < snapshot.pendingRequests.lastIndex) Spacer(Modifier.height(6.dp))
+                        }
+                    }
+                }
+            }
+
+            // Optional Bazarr Subtitle Health Card
+            if (snapshot.health[ServiceType.BAZARR]?.configured == true) {
+                item {
+                    val bz = snapshot.bazarrStatus
+                    val totalMissing = bz.missingEpisodes + bz.missingMovies
+                    val accent = if (totalMissing == 0) ObsidianTokens.Emerald else ObsidianTokens.Amber
+                    BentoCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("BAZARR SUBTITLES", style = MaterialTheme.typography.labelSmall, color = accent)
+                                Spacer(Modifier.height(4.dp))
+                                TabularText(
+                                    text = "${bz.missingEpisodes} ep • ${bz.missingMovies} movie missing",
+                                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.TextPrimary)
+                                )
+                            }
+                            Surface(
+                                onClick = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSearchBazarrMissing()
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = accent.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                            ) {
+                                Text("Search", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Recent Activity / History Feed
+            if (snapshot.history.isNotEmpty()) {
+                item {
+                    BentoCard {
+                        Text("RECENT ACTIVITY", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                        Spacer(Modifier.height(8.dp))
+                        snapshot.history.take(5).forEachIndexed { idx, ev ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(ev.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${ev.source.label} • ${ev.eventType}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                TabularText(text = ev.date, style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary))
+                            }
+                            if (idx < snapshot.history.lastIndex && idx < 4) Spacer(Modifier.height(6.dp))
                         }
                     }
                 }

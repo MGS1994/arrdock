@@ -4,9 +4,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import io.github.arrdock.core.model.AccentTheme
 
 private val ObsidianColorScheme = darkColorScheme(
     primary = ObsidianTokens.Cyan,
@@ -68,9 +70,13 @@ private val ObsidianTypography = Typography(
 )
 
 @Composable
-fun ObsidianTheme(content: @Composable () -> Unit) {
+fun ObsidianTheme(
+    accent: AccentTheme = AccentTheme.CYAN,
+    content: @Composable () -> Unit
+) {
+    val scheme = ObsidianColorScheme.copy(primary = Color(accent.colorHex))
     MaterialTheme(
-        colorScheme = ObsidianColorScheme,
+        colorScheme = scheme,
         typography = ObsidianTypography,
         content = content
     )

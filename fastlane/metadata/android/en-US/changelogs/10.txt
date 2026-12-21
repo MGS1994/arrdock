@@ -1,0 +1,11 @@
+ArrDock v1.7.0
+- Share/open magnet links directly into ArrDock to add to qBittorrent with category picker
+- Interactive Queue: category filter chips, multi-select batch Pause/Resume, change category/save path, and per-torrent upload & download speed limits
+- Queue Warnings: 1-tap Import / Scan and Remove & Blocklist actions right on stalled Sonarr/Radarr items
+- Optional Jellyseerr / Overseerr pending request approval card (1-tap Approve / Decline)
+- Optional Bazarr subtitle health card (missing count + 1-tap Search Missing)
+- Sonarr & Radarr recent Activity / History feed on Cockpit
+- Quality Profile switcher chips & 11-option Sonarr Monitor Mode editor inside Show & Movie Details sheets
+- 4x1 Service Health & Streams Obsidian Home-Screen widget
+- Optional local alerts notification toggle for low disk space, stalled downloads, or offline services
+- Accent Theme Picker (Cyan, Emerald, Violet, Amber) preserving the #07090F Obsidian canvas

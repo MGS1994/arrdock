@@ -9,18 +9,20 @@
 - **`v1.4.0`** — Dual-URL Local ↔ Remote fallback, Interactive Release Search & 1-tap Grab, 7-day Upcoming Calendar, Remove & Blocklist Queue Warnings
 - **`v1.5.0`** — ProGuard serializer & synchronous `.commit()` vault fix, qBittorrent Dual-URL login/POST fix + 2s probe + `lastWorkingUrl` memory, optimistic 0ms torrent delete, fast Queue-only refresh, singleton `OkHttpClient` pools, accurate `EpisodeState` (`Downloaded`/`Missing`/`Airs`/`TBA`/`Unmonitored`), Obsidian Bento 2.0 Cockpit Hero Command Card, launch Update Bottom Sheet
 
+- **`v1.6.0`** — `ConnectivityManager.NetworkCallback` LAN ↔ Tailscale auto-switch, optional AES-256-GCM passphrase-encrypted backup, subtle haptics, in-place `Configure` buttons, 2×1 Obsidian home-screen Speed widget, Torrent Details sheet (trackers/peers/Sequential/DL limit), Jellyfin `Direct Play`/`Transcode` + `Scan Library`, optional Prowlarr indexer health + `Test All`, Quality Profile update API, optional Biometric/Device Lock, Sonarr Monitor Mode Picker on Add + search-on-add toggle
+
 ---
 
-## `v1.6.0` — Planned *(Waiting for go-ahead to start)*
+## `v1.7.0` — Planned *(Waiting for go-ahead to start)*
 
-1. **Auto-switch LAN ↔ Tailscale on network change** (`ConnectivityManager.NetworkCallback` resets `lastWorkingUrl` on Wi-Fi / Cellular / VPN change)
-2. **Passphrase-encrypted JSON backup** (optional AES-256-GCM encryption for exported config backups)
-3. **Subtle haptic feedback on 1-tap controls** (Pause/Resume, Alt-Speed, Grab release, Delete confirm)
-4. **In-place setup shortcuts on empty tabs** (1-tap `Configure` button in Queue & Library empty states)
-5. **Home-Screen Obsidian Bento Widgets** (2×1 live speed + Alt-Speed toggle widget & 4×1 service health dot strip)
-6. **Torrent Details Sheet** (trackers, peers, ratio, share limit, Sequential Download toggle, per-torrent speed limit)
-7. **Jellyfin `Direct Play` / `Transcode` Badge + `Scan Library` button** inside the Jellyfin Pulse sheet
-8. **Prowlarr Indexer Health Tile** (optional 5th service showing healthy vs failing/throttled indexers + 1-tap `Test All`)
-9. **Change Quality Profile / Root Folder on existing Shows & Movies** right inside the Details sheet
-10. **Optional Biometric App Lock** (fingerprint / face unlock toggle in Settings)
-11. **Monitor Mode Picker when Adding (and Editing) Sonarr Shows** — choose Sonarr's exact `monitor` options (`All Episodes`, `Future Episodes`, `Missing Episodes`, `Existing Episodes`, `Recent Episodes`, `Pilot Episode`, `First Season`, `Last Season`, `Monitor Specials`, `Unmonitor Specials`, `None`) plus an option to search immediately on add
+1. **Share Magnet Links & `.torrent` Files into ArrDock** — Android share/open intent sending magnets or `.torrent` files straight to qBittorrent with category picker
+2. **Jellyseerr / Overseerr Integration** *(Optional)* — view pending media requests and 1-tap Approve / Decline
+3. **Sonarr & Radarr Activity / History Feed** — compact timeline of recently Grabbed, Imported, Upgraded, and Failed events
+4. **qBittorrent Category & Tag Filtering + Move Save Path** — filter Queue by category (`anime`, `movies`, `sonarr`, `radarr`) and update category/save path
+5. **Local Background Alerts** *(Zero Cloud / Zero Firebase)* — optional periodic `WorkManager` notifications for low disk space (`< 10%`), stalled/failed downloads, or service downtime
+6. **Quality Profile Switcher UI inside Show / Movie Details** — expose the `updateQualityProfile()` API as selectable chips inside Details sheets
+7. **Monitor Mode Editor on Existing Shows** — bring the 11-option Sonarr Monitor Mode picker into the Show Details sheet
+8. **4×1 Service Health & Streams Home-Screen Widget** — companion widget showing live dots for Sonarr/Radarr/qBit/Jellyfin/Prowlarr + active streams count
+9. **Bazarr Subtitle Status Tile** *(Optional)* — missing subtitle count + 1-tap missing subtitle search
+10. **Accent Theme Picker (Cyan / Emerald / Violet / Amber)** — customize the Obsidian Bento highlight color in Settings while preserving `#07090F`
+11. **Interactive Queue & Download Actions** — swipe/batch actions (pause/resume selected, change category/save path, set speed limits per torrent), plus a quick **Import / Blocklist** action for stalled or failed Sonarr/Radarr imports directly from the queue warning card

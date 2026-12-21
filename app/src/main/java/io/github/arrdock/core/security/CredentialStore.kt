@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import io.github.arrdock.core.model.AccentTheme
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,12 +26,16 @@ interface CredentialStore {
     val pollingIntervalSeconds: StateFlow<Int>
     val autoCheckUpdates: StateFlow<Boolean>
     val appLockEnabled: StateFlow<Boolean>
+    val localAlertsEnabled: StateFlow<Boolean>
+    val accentTheme: StateFlow<AccentTheme>
 
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
     fun setPollingIntervalSeconds(seconds: Int)
     fun setAutoCheckUpdates(enabled: Boolean)
     fun setAppLockEnabled(enabled: Boolean)
+    fun setLocalAlertsEnabled(enabled: Boolean)
+    fun setAccentTheme(theme: AccentTheme)
     fun exportJson(passphrase: String? = null): String
     fun importJson(raw: String, passphrase: String? = null): Result<Int>
     fun getLastProfileId(type: ServiceType): Int?
@@ -61,6 +66,16 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     private val _appLockEnabled = MutableStateFlow(prefs.getBoolean(KEY_APP_LOCK, false))
     override val appLockEnabled: StateFlow<Boolean> = _appLockEnabled.asStateFlow()
 
+    private val _localAlertsEnabled = MutableStateFlow(prefs.getBoolean(KEY_LOCAL_ALERTS, false))
+    override val localAlertsEnabled: StateFlow<Boolean> = _localAlertsEnabled.asStateFlow()
+
+    private val _accentTheme = MutableStateFlow(
+        runCatching {
+            AccentTheme.valueOf(prefs.getString(KEY_ACCENT_THEME, AccentTheme.CYAN.name) ?: AccentTheme.CYAN.name)
+        }.getOrDefault(AccentTheme.CYAN)
+    )
+    override val accentTheme: StateFlow<AccentTheme> = _accentTheme.asStateFlow()
+
     override fun getConfig(type: ServiceType): ServiceConfig =
         _configs.value[type] ?: ServiceConfig(type = type)
 
@@ -85,6 +100,16 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     override fun setAppLockEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_APP_LOCK, enabled).commit()
         _appLockEnabled.value = enabled
+    }
+
+    override fun setLocalAlertsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCAL_ALERTS, enabled).commit()
+        _localAlertsEnabled.value = enabled
+    }
+
+    override fun setAccentTheme(theme: AccentTheme) {
+        prefs.edit().putString(KEY_ACCENT_THEME, theme.name).commit()
+        _accentTheme.value = theme
     }
 
     override fun exportJson(passphrase: String?): String {
@@ -153,6 +178,8 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_POLL_SECONDS = "poll_interval_seconds"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_APP_LOCK = "app_lock_enabled"
+        private const val KEY_LOCAL_ALERTS = "local_alerts_enabled"
+        private const val KEY_ACCENT_THEME = "accent_theme"
 
         private fun createEncryptedPrefs(context: Context): SharedPreferences {
             val masterKey = MasterKey.Builder(context)

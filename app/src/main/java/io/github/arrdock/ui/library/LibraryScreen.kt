@@ -162,6 +162,7 @@ fun LibraryScreen(
     onConfigureService: (ServiceType) -> Unit = {},
     onUpdateSeriesProfile: (LibrarySeries, Int) -> Unit = { _, _ -> },
     onUpdateMovieProfile: (LibraryMovie, Int) -> Unit = { _, _ -> },
+    onUpdateSeriesMonitorMode: (LibrarySeries, SeriesMonitorMode) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     var tab by remember { mutableStateOf(LibraryTab.SERIES) }
@@ -490,6 +491,7 @@ fun LibraryScreen(
             onToggleEpisodeMonitored = { ep -> onToggleEpisodeMonitored(series.id, ep) },
             onSearchEpisode = onSearchEpisode,
             onManualSearchEpisode = onManualSearchEpisode,
+            onUpdateMonitorMode = { mode -> onUpdateSeriesMonitorMode(series, mode) },
             onRefresh = { onRefreshSeries(series) },
             onDelete = { deleteFiles, addExclusion ->
                 onDeleteSeries(series, deleteFiles, addExclusion)
@@ -821,6 +823,7 @@ private fun SeriesDetailsSheet(
     onToggleEpisodeMonitored: (SeriesEpisode) -> Unit,
     onSearchEpisode: (SeriesEpisode) -> Unit,
     onManualSearchEpisode: (SeriesEpisode) -> Unit,
+    onUpdateMonitorMode: (SeriesMonitorMode) -> Unit = {},
     onRefresh: () -> Unit,
     onDelete: (Boolean, Boolean) -> Unit
 ) {
@@ -897,6 +900,25 @@ private fun SeriesDetailsSheet(
                         maxLines = 4,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("MONITOR MODE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Violet)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(SeriesMonitorMode.entries) { mode ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { onUpdateMonitorMode(mode) },
+                                label = { Text(mode.label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextSecondary
+                                )
+                            )
+                        }
+                    }
                 }
             }
 

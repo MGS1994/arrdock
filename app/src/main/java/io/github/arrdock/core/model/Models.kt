@@ -8,7 +8,17 @@ enum class ServiceType(val label: String, val defaultPort: Int) {
     RADARR("Radarr", 7878),
     QBITTORRENT("qBittorrent", 8080),
     JELLYFIN("Jellyfin", 8096),
-    PROWLARR("Prowlarr", 9696)
+    PROWLARR("Prowlarr", 9696),
+    JELLYSEERR("Jellyseerr", 5055),
+    BAZARR("Bazarr", 6767)
+}
+
+@Serializable
+enum class AccentTheme(val label: String, val colorHex: Long) {
+    CYAN("Cyan", 0xFF22D3EE),
+    EMERALD("Emerald", 0xFF10B981),
+    VIOLET("Violet", 0xFFA78BFA),
+    AMBER("Amber", 0xFFF59E0B)
 }
 
 enum class SeriesMonitorMode(val apiValue: String, val label: String) {
@@ -106,7 +116,9 @@ data class TorrentItem(
     val sizeBytes: Long,
     val ratio: Double,
     val seeds: Int,
-    val leechers: Int
+    val leechers: Int,
+    val category: String = "",
+    val savePath: String = ""
 ) {
     val isPaused: Boolean
         get() = state.contains("paused", ignoreCase = true) || state.contains("stopped", ignoreCase = true)
@@ -175,6 +187,26 @@ data class ProwlarrHealth(
     val totalIndexers: Int = 0,
     val healthyIndexers: Int = 0,
     val failingNames: List<String> = emptyList()
+)
+
+data class JellyseerrRequest(
+    val id: Int,
+    val title: String,
+    val mediaType: String,
+    val requestedBy: String,
+    val status: Int
+)
+
+data class BazarrStatus(
+    val missingEpisodes: Int = 0,
+    val missingMovies: Int = 0
+)
+
+data class HistoryEvent(
+    val source: ServiceType,
+    val title: String,
+    val eventType: String,
+    val date: String
 )
 
 data class TorrentTrackerInfo(
