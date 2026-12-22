@@ -50,7 +50,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val libraryGridView: StateFlow<Boolean> = container.credentialStore.libraryGridView
     val queueSwipeLeft: StateFlow<QueueSwipeAction> = container.credentialStore.queueSwipeLeft
     val queueSwipeRight: StateFlow<QueueSwipeAction> = container.credentialStore.queueSwipeRight
+    val freeSpacePauseGb: StateFlow<Int> = container.credentialStore.freeSpacePauseGb
+    val freeSpaceUseAltSpeed: StateFlow<Boolean> = container.credentialStore.freeSpaceUseAltSpeed
+    val cockpitCardOrder: StateFlow<List<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.cockpitCardOrder
+    val hiddenCockpitCards: StateFlow<Set<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.hiddenCockpitCards
     val posterLoader: PosterLoader = container.posterLoader
+
+    private val _sonarrTags = MutableStateFlow<List<io.github.arrdock.core.model.ArrTag>>(emptyList())
+    val sonarrTags: StateFlow<List<io.github.arrdock.core.model.ArrTag>> = _sonarrTags.asStateFlow()
+
+    private val _radarrTags = MutableStateFlow<List<io.github.arrdock.core.model.ArrTag>>(emptyList())
+    val radarrTags: StateFlow<List<io.github.arrdock.core.model.ArrTag>> = _radarrTags.asStateFlow()
+
+    private val _manualImports = MutableStateFlow<List<io.github.arrdock.core.model.ManualImportCandidate>>(emptyList())
+    val manualImports: StateFlow<List<io.github.arrdock.core.model.ManualImportCandidate>> = _manualImports.asStateFlow()
+
+    private val _isLoadingManualImports = MutableStateFlow(false)
+    val isLoadingManualImports: StateFlow<Boolean> = _isLoadingManualImports.asStateFlow()
+
+    private val _globalLimits = MutableStateFlow(io.github.arrdock.core.model.GlobalSpeedLimits())
+    val globalLimits: StateFlow<io.github.arrdock.core.model.GlobalSpeedLimits> = _globalLimits.asStateFlow()
+
+    private val _monthCalendar = MutableStateFlow<List<io.github.arrdock.core.model.CalendarEntry>>(emptyList())
+    val monthCalendar: StateFlow<List<io.github.arrdock.core.model.CalendarEntry>> = _monthCalendar.asStateFlow()
 
     // Live background activity tracker (Search, Rename, Rescan, Refresh, RSS Sync)
     private val activityIdGen = AtomicLong(1L)
@@ -440,12 +462,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     is ApiResult.Success -> _seriesList.value = res.data
                     is ApiResult.Error -> _libraryStatus.value = res.message
                 }
+                _sonarrTags.value = container.sonarrRepository.getTags(sonarrCfg)
             }
             if (radarrCfg.isConfigured) {
                 when (val res = container.radarrRepository.getMovies(radarrCfg)) {
                     is ApiResult.Success -> _moviesList.value = res.data
                     is ApiResult.Error -> _libraryStatus.value = _libraryStatus.value ?: res.message
                 }
+                _radarrTags.value = container.radarrRepository.getTags(radarrCfg)
             }
             _isLoadingLibrary.value = false
         }
@@ -744,6 +768,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setLocalAlertsEnabled(enabled: Boolean) {
         container.credentialStore.setLocalAlertsEnabled(enabled)
+        io.github.arrdock.core.notify.AlertsScheduler.sync(
+            getApplication(),
+            enabled || container.credentialStore.freeSpacePauseGb.value > 0
+        )
     }
 
     fun setAccentTheme(theme: AccentTheme) {
@@ -1167,6 +1195,133 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             delay(1800L)
             _refreshConfirm.value = null
+        }
+    }
+
+    fun setFreeSpacePauseGb(gb: Int) {
+        container.credentialStore.setFreeSpacePauseGb(gb)
+        io.github.arrdock.core.notify.AlertsScheduler.sync(
+            getApplication(),
+            container.credentialStore.localAlertsEnabled.value || gb > 0
+        )
+    }
+
+    fun setFreeSpaceUseAltSpeed(useAltSpeed: Boolean) {
+        container.credentialStore.setFreeSpaceUseAltSpeed(useAltSpeed)
+    }
+
+    fun moveCockpitCard(card: io.github.arrdock.core.model.CockpitCardId, delta: Int) {
+        val current = cockpitCardOrder.value.toMutableList()
+        val idx = current.indexOf(card)
+        val target = (idx + delta).coerceIn(0, current.lastIndex)
+        if (idx >= 0 && idx != target) {
+            current.removeAt(idx)
+            current.add(target, card)
+            container.credentialStore.setCockpitCardOrder(current)
+        }
+    }
+
+    fun toggleCockpitCardHidden(card: io.github.arrdock.core.model.CockpitCardId) {
+        val isHidden = card in hiddenCockpitCards.value
+        container.credentialStore.setCockpitCardHidden(card, !isHidden)
+    }
+
+    fun bulkEditSeries(ids: Set<Int>, monitored: Boolean? = null, qualityProfileId: Int? = null) {
+        if (ids.isEmpty()) return
+        runWithActivity("Bulk Updating ${ids.size} Series", "Applying changes…", ServiceType.SONARR) {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            val res = container.sonarrRepository.bulkEditItems(cfg, ids.toList(), monitored, qualityProfileId)
+            if (res is ApiResult.Success) {
+                _seriesList.value = _seriesList.value.map { s ->
+                    if (s.id in ids) s.copy(
+                        monitored = monitored ?: s.monitored,
+                        qualityProfileId = qualityProfileId ?: s.qualityProfileId
+                    ) else s
+                }
+            }
+            res
+        }
+    }
+
+    fun bulkEditMovies(ids: Set<Int>, monitored: Boolean? = null, qualityProfileId: Int? = null) {
+        if (ids.isEmpty()) return
+        runWithActivity("Bulk Updating ${ids.size} Movies", "Applying changes…", ServiceType.RADARR) {
+            val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            val res = container.radarrRepository.bulkEditItems(cfg, ids.toList(), monitored, qualityProfileId)
+            if (res is ApiResult.Success) {
+                _moviesList.value = _moviesList.value.map { m ->
+                    if (m.id in ids) m.copy(
+                        monitored = monitored ?: m.monitored,
+                        qualityProfileId = qualityProfileId ?: m.qualityProfileId
+                    ) else m
+                }
+            }
+            res
+        }
+    }
+
+    fun loadManualImports(source: ServiceType, folder: String) {
+        if (folder.isBlank()) return
+        viewModelScope.launch {
+            _isLoadingManualImports.value = true
+            val repo = if (source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(source)
+            when (val res = repo.getManualImports(cfg, folder)) {
+                is ApiResult.Success -> _manualImports.value = res.data
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+            _isLoadingManualImports.value = false
+        }
+    }
+
+    fun executeManualImport(candidate: io.github.arrdock.core.model.ManualImportCandidate, importMode: String = "move") {
+        runWithActivity("Manual Import", candidate.name, candidate.source) {
+            val repo = if (candidate.source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(candidate.source)
+            val res = repo.executeManualImport(cfg, candidate, importMode)
+            if (res is ApiResult.Success) {
+                _manualImports.value = _manualImports.value.filterNot { it.path == candidate.path }
+            }
+            res
+        }
+    }
+
+    fun clearManualImports() {
+        _manualImports.value = emptyList()
+    }
+
+    fun loadGlobalLimits() {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            _globalLimits.value = container.qbitRepository.getGlobalLimits(cfg)
+        }
+    }
+
+    fun setGlobalDlLimit(bytesPerSec: Long) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.setGlobalDownloadLimit(cfg, bytesPerSec)
+            _globalLimits.value = _globalLimits.value.copy(dlLimitBytesPerSec = bytesPerSec)
+        }
+    }
+
+    fun setGlobalUlLimit(bytesPerSec: Long) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            container.qbitRepository.setGlobalUploadLimit(cfg, bytesPerSec)
+            _globalLimits.value = _globalLimits.value.copy(ulLimitBytesPerSec = bytesPerSec)
+        }
+    }
+
+    fun loadMonthCalendar() {
+        viewModelScope.launch {
+            val sCfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            val rCfg = container.credentialStore.getConfig(ServiceType.RADARR)
+            val items = buildList {
+                if (sCfg.isConfigured) addAll(container.sonarrRepository.getUpcomingCalendar(sCfg, 35))
+                if (rCfg.isConfigured) addAll(container.radarrRepository.getUpcomingCalendar(rCfg, 35))
+            }.sortedBy { it.date }
+            _monthCalendar.value = items
         }
     }
 

@@ -139,6 +139,11 @@ fun LibraryScreen(
     onToggleGridView: () -> Unit = {},
     activities: List<io.github.arrdock.core.model.BackgroundActivity> = emptyList(),
     onDismissActivity: (Long) -> Unit = {},
+    manualImports: List<io.github.arrdock.core.model.ManualImportCandidate> = emptyList(),
+    isLoadingManualImports: Boolean = false,
+    onScanManualImports: (ServiceType, String) -> Unit = { _, _ -> },
+    onExecuteManualImport: (io.github.arrdock.core.model.ManualImportCandidate, String) -> Unit = { _, _ -> },
+    onClearManualImports: () -> Unit = {},
     initialSubTab: String? = null,
     onConsumeSubTab: () -> Unit = {},
     isLoadingLibrary: Boolean,
@@ -200,6 +205,7 @@ fun LibraryScreen(
 
     var selectedSeries by remember { mutableStateOf<LibrarySeries?>(null) }
     var selectedMovie by remember { mutableStateOf<LibraryMovie?>(null) }
+    var showManualImport by remember { mutableStateOf(false) }
 
     val episodeQueueMap = remember(liveQueue) {
         liveQueue.filter { it.source == ServiceType.SONARR && it.episodeId != null }
@@ -258,13 +264,29 @@ fun LibraryScreen(
                         }
                     }
                 } else if (tab == LibraryTab.WANTED) {
-                    IconButton(onClick = onRefreshWanted, modifier = Modifier.size(36.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Refresh Wanted",
-                            tint = ObsidianTokens.Amber,
-                            modifier = Modifier.size(20.dp)
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            onClick = { showManualImport = true },
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianTokens.CyanDim,
+                            border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "Manual Import",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ObsidianTokens.Cyan,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
+                        IconButton(onClick = onRefreshWanted, modifier = Modifier.size(36.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Refresh Wanted",
+                                tint = ObsidianTokens.Amber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -637,6 +659,21 @@ fun LibraryScreen(
             isLoading = isLoadingReleases,
             onGrab = onGrabRelease,
             onDismiss = onDismissReleases
+        )
+    }
+
+    if (showManualImport) {
+        ManualImportSheet(
+            candidates = manualImports,
+            isLoading = isLoadingManualImports,
+            defaultSonarrFolder = seriesList.firstOrNull()?.rootFolderPath.orEmpty(),
+            defaultRadarrFolder = moviesList.firstOrNull()?.rootFolderPath.orEmpty(),
+            onScan = onScanManualImports,
+            onImport = onExecuteManualImport,
+            onDismiss = {
+                showManualImport = false
+                onClearManualImports()
+            }
         )
     }
 }

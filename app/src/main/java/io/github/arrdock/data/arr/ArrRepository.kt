@@ -1,12 +1,14 @@
 package io.github.arrdock.data.arr
 
 import io.github.arrdock.core.model.ArrQueueWarning
+import io.github.arrdock.core.model.ArrTag
 import io.github.arrdock.core.model.CalendarEntry
 import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.HistoryEvent
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.LiveQueueItem
+import io.github.arrdock.core.model.ManualImportCandidate
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
 import io.github.arrdock.core.model.ReleaseCandidate
@@ -330,6 +332,7 @@ class ArrRepository(private val type: ServiceType) {
                         sizeOnDisk = stats?.sizeOnDisk ?: 0L,
                         posterUrl = extractPosterUrl(s.images, config, preferLocal = true),
                         fallbackPosterUrl = extractPosterUrl(s.images, config, preferLocal = false),
+                        tags = s.tags,
                         seasons = s.seasons.filter { it.seasonNumber > 0 }.map { sea ->
                             val seaStats = sea.statistics
                             SeasonSummary(
@@ -366,7 +369,8 @@ class ArrRepository(private val type: ServiceType) {
                         rootFolderPath = m.rootFolderPath,
                         sizeOnDisk = m.sizeOnDisk,
                         posterUrl = extractPosterUrl(m.images, config, preferLocal = true),
-                        fallbackPosterUrl = extractPosterUrl(m.images, config, preferLocal = false)
+                        fallbackPosterUrl = extractPosterUrl(m.images, config, preferLocal = false),
+                        tags = m.tags
                     )
                 }.sortedBy { it.title.lowercase() }
                 ApiResult.Success(items, res.latencyMs)
@@ -803,6 +807,116 @@ class ArrRepository(private val type: ServiceType) {
             put("movieIds", JsonArray(movieIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
         })
 
+    suspend fun getTags(config: ServiceConfig): List<ArrTag> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext emptyList()
+        when (val res = get(config, "/api/v3/tag")) {
+            is ApiResult.Success -> runCatching {
+                json.parseToJsonElement(res.data).jsonArray.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: return@mapNotNull null
+                    val label = obj["label"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    ArrTag(id = id, label = label)
+                }.sortedBy { it.label.lowercase() }
+            }.getOrDefault(emptyList())
+            is ApiResult.Error -> emptyList()
+        }
+    }
+
+    suspend fun bulkEditItems(
+        config: ServiceConfig,
+        ids: List<Int>,
+        monitored: Boolean? = null,
+        qualityProfileId: Int? = null
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext ApiResult.Error("No items selected")
+        val idKey = if (type == ServiceType.SONARR) "seriesIds" else "movieIds"
+        val path = if (type == ServiceType.SONARR) "/api/v3/series/editor" else "/api/v3/movie/editor"
+        val payload = buildJsonObject {
+            put(idKey, JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            if (monitored != null) put("monitored", monitored)
+            if (qualityProfileId != null) put("qualityProfileId", qualityProfileId)
+        }
+        when (val res = put(config, path, payload.toString())) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
+    suspend fun getManualImports(config: ServiceConfig, folder: String): ApiResult<List<ManualImportCandidate>> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
+            val encoded = URLEncoder.encode(folder.trim(), "UTF-8")
+            when (val res = get(config, "/api/v3/manualimport?folder=$encoded&filterExistingFiles=true")) {
+                is ApiResult.Success -> runCatching {
+                    val arr = json.parseToJsonElement(res.data).jsonArray
+                    val items = arr.take(50).mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val path = obj["path"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val id = obj["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: path.hashCode()
+                        val relPath = obj["relativePath"]?.jsonPrimitive?.contentOrNull ?: path
+                        val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: relPath.substringAfterLast('/')
+                        val quality = obj["quality"]?.jsonObject
+                            ?.get("quality")?.jsonObject
+                            ?.get("name")?.jsonPrimitive?.contentOrNull ?: "Unknown"
+                        val size = obj["size"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+                        val rejections = obj["rejections"]?.jsonArray?.mapNotNull { r ->
+                            r.jsonObject["reason"]?.jsonPrimitive?.contentOrNull
+                        }.orEmpty()
+                        val seriesObj = obj["series"]?.jsonObject
+                        val movieObj = obj["movie"]?.jsonObject
+                        val epIds = obj["episodes"]?.jsonArray?.mapNotNull { e ->
+                            e.jsonObject["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                        }.orEmpty()
+                        val targetLabel = when {
+                            seriesObj != null -> {
+                                val st = seriesObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                val epCount = epIds.size
+                                if (epCount > 0) "$st ($epCount ep)" else st
+                            }
+                            movieObj != null -> movieObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            else -> "Unmatched"
+                        }
+                        ManualImportCandidate(
+                            id = id,
+                            source = type,
+                            path = path,
+                            relativePath = relPath,
+                            name = name,
+                            quality = quality,
+                            sizeBytes = size,
+                            rejections = rejections,
+                            seriesId = seriesObj?.get("id")?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                            movieId = movieObj?.get("id")?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                            episodeIds = epIds,
+                            targetLabel = targetLabel
+                        )
+                    }
+                    ApiResult.Success(items, res.latencyMs)
+                }.getOrElse { ApiResult.Error("Failed to parse manual import files") }
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun executeManualImport(
+        config: ServiceConfig,
+        candidate: ManualImportCandidate,
+        importMode: String = "move"
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        val fileObj = buildJsonObject {
+            put("path", candidate.path)
+            if (candidate.seriesId != null) put("seriesId", candidate.seriesId)
+            if (candidate.movieId != null) put("movieId", candidate.movieId)
+            if (candidate.episodeIds.isNotEmpty()) {
+                put("episodeIds", JsonArray(candidate.episodeIds.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            }
+        }
+        postCommand(config, buildJsonObject {
+            put("name", "ManualImport")
+            put("importMode", importMode)
+            put("files", JsonArray(listOf(fileObj)))
+        })
+    }
+
     private suspend fun postCommand(config: ServiceConfig, payload: JsonObject): ApiResult<Unit> =
         withContext(Dispatchers.IO) {
             when (val res = post(config, "/api/v3/command", payload.toString())) {
@@ -870,7 +984,8 @@ class ArrRepository(private val type: ServiceType) {
         val rootFolderPath: String = "",
         val statistics: SonarrStatsDto? = null,
         val seasons: List<SonarrSeasonDto> = emptyList(),
-        val images: JsonArray? = null
+        val images: JsonArray? = null,
+        val tags: List<Int> = emptyList()
     )
 
     @Serializable
@@ -901,7 +1016,8 @@ class ArrRepository(private val type: ServiceType) {
         val qualityProfileId: Int = 0,
         val rootFolderPath: String = "",
         val sizeOnDisk: Long = 0L,
-        val images: JsonArray? = null
+        val images: JsonArray? = null,
+        val tags: List<Int> = emptyList()
     )
 
     @Serializable

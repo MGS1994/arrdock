@@ -1,0 +1,8 @@
+ArrDock v1.9.1
+- Added Manual Import Browser (/api/v3/manualimport) API & Obsidian sheet for Sonarr and Radarr (Move / Copy mode)
+- Added Sonarr/Radarr Tags API & bulk editor support (monitored / quality profile)
+- Added qBittorrent global UL/DL speed limit APIs and Free-Space Guard (auto Alt-Speed or Pause All when disk drops below 5–100 GB)
+- Added Calendar Month View grid with .ics calendar export right from the Cockpit Upcoming card
+- Added zero-cloud WorkManager periodic background alerts worker (low disk, stalled downloads, offline services & free-space guard every 15 min)
+- Added Customizable Cockpit Cards settings (show/hide & reorder)
+- Kept per-service Allow self-signed TLS (LAN) toggle for Caddy / Nginx Proxy Manager / Step-CA

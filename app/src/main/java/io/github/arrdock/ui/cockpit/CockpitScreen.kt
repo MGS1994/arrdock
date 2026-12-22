@@ -60,6 +60,8 @@ import io.github.arrdock.core.design.SpeedSparkline
 import io.github.arrdock.core.design.StatusDot
 import io.github.arrdock.core.design.TabularText
 import io.github.arrdock.core.model.ArrQueueWarning
+import io.github.arrdock.core.model.CalendarEntry
+import io.github.arrdock.core.model.CockpitCardId
 import io.github.arrdock.core.model.DiskInfo
 import io.github.arrdock.core.model.DiskWarningLevel
 import io.github.arrdock.core.model.Formatters
@@ -78,6 +80,10 @@ fun CockpitScreen(
     upHistory: List<Long>,
     isManualRefreshing: Boolean,
     refreshConfirm: String? = null,
+    cardOrder: List<CockpitCardId> = CockpitCardId.entries.toList(),
+    hiddenCards: Set<CockpitCardId> = emptySet(),
+    monthCalendar: List<CalendarEntry> = emptyList(),
+    onLoadMonthCalendar: () -> Unit = {},
     onRefresh: () -> Unit,
     onTogglePauseAll: () -> Unit,
     onToggleAltSpeed: () -> Unit,
@@ -101,6 +107,10 @@ fun CockpitScreen(
     val loadingCount = snapshot.health.values.count { it.configured && it.loading }
     val configuredCount = snapshot.health.values.count { it.configured }
     var showJellyfinSheet by remember { mutableStateOf(false) }
+    var showMonthCalendar by remember { mutableStateOf(false) }
+    val visibleCards = remember(cardOrder, hiddenCards) {
+        (cardOrder + CockpitCardId.entries).distinct().filterNot { it in hiddenCards }
+    }
 
     PullToRefreshBox(
         isRefreshing = isManualRefreshing,
@@ -587,14 +597,37 @@ fun CockpitScreen(
                 }
             }
 
-            // Upcoming 7-Day Calendar
-            if (snapshot.calendar.isNotEmpty()) {
+            // Upcoming 7-Day Calendar (tap Month to open grid & .ics export)
+            if (CockpitCardId.CALENDAR !in hiddenCards && snapshot.calendar.isNotEmpty()) {
                 item {
                     BentoCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ObsidianTokens.Cyan, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("UPCOMING (7 DAYS)", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ObsidianTokens.Cyan, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("UPCOMING (7 DAYS)", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                            }
+                            Surface(
+                                onClick = {
+                                    onLoadMonthCalendar()
+                                    showMonthCalendar = true
+                                },
+                                shape = RoundedCornerShape(8.dp),
+                                color = ObsidianTokens.CyanDim,
+                                border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = "Month / .ics",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ObsidianTokens.Cyan,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         snapshot.calendar.forEachIndexed { idx, entry ->
@@ -857,6 +890,13 @@ fun CockpitScreen(
                 onSendJellyfinMessage(id, text)
             },
             onDismiss = { showJellyfinSheet = false }
+        )
+    }
+
+    if (showMonthCalendar) {
+        CalendarMonthSheet(
+            entries = monthCalendar.ifEmpty { snapshot.calendar },
+            onDismiss = { showMonthCalendar = false }
         )
     }
 }

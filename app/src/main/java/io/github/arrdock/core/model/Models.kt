@@ -22,6 +22,53 @@ enum class AccentTheme(val label: String, val colorHex: Long) {
 }
 
 @Serializable
+enum class CockpitCardId(val label: String) {
+    HERO("Hero Command Card"),
+    JELLYFIN_STORAGE("Jellyfin & Storage"),
+    HEALTH_CHECKS("System Health"),
+    QUEUE_WARNINGS("Queue Warnings"),
+    CALENDAR("Upcoming Calendar"),
+    PROWLARR("Prowlarr Indexers"),
+    JELLYSEERR("Pending Requests"),
+    BAZARR("Bazarr Subtitles"),
+    HISTORY("Recent Activity"),
+    LIVE_QUEUE("Live Queue")
+}
+
+@Serializable
+data class ArrTag(
+    val id: Int,
+    val label: String
+)
+
+data class ManualImportCandidate(
+    val id: Int,
+    val source: ServiceType,
+    val path: String,
+    val relativePath: String,
+    val name: String,
+    val quality: String,
+    val sizeBytes: Long,
+    val rejections: List<String> = emptyList(),
+    val seriesId: Int? = null,
+    val movieId: Int? = null,
+    val episodeIds: List<Int> = emptyList(),
+    val targetLabel: String = ""
+)
+
+data class GlobalSpeedLimits(
+    val dlLimitBytesPerSec: Long = 0L,
+    val ulLimitBytesPerSec: Long = 0L
+)
+
+data class CategoryRatioSummary(
+    val category: String,
+    val count: Int,
+    val avgRatio: Double,
+    val totalSizeBytes: Long
+)
+
+@Serializable
 enum class QueueSwipeAction(val label: String) {
     PAUSE_RESUME("Pause/Play"),
     DELETE("Delete"),
@@ -408,7 +455,8 @@ data class LibrarySeries(
     val sizeOnDisk: Long,
     val posterUrl: String?,
     val fallbackPosterUrl: String? = null,
-    val seasons: List<SeasonSummary>
+    val seasons: List<SeasonSummary>,
+    val tags: List<Int> = emptyList()
 ) {
     val completionFraction: Float
         get() = if (totalEpisodeCount > 0) (episodeFileCount.toFloat() / totalEpisodeCount.toFloat()).coerceIn(0f, 1f) else 0f
@@ -430,7 +478,8 @@ data class LibraryMovie(
     val rootFolderPath: String,
     val sizeOnDisk: Long,
     val posterUrl: String?,
-    val fallbackPosterUrl: String? = null
+    val fallbackPosterUrl: String? = null,
+    val tags: List<Int> = emptyList()
 )
 
 data class QualityProfile(

@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import io.github.arrdock.core.model.AccentTheme
+import io.github.arrdock.core.model.CockpitCardId
 import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
@@ -34,6 +35,10 @@ interface CredentialStore {
     val libraryGridView: StateFlow<Boolean>
     val queueSwipeLeft: StateFlow<QueueSwipeAction>
     val queueSwipeRight: StateFlow<QueueSwipeAction>
+    val freeSpacePauseGb: StateFlow<Int>
+    val freeSpaceUseAltSpeed: StateFlow<Boolean>
+    val cockpitCardOrder: StateFlow<List<CockpitCardId>>
+    val hiddenCockpitCards: StateFlow<Set<CockpitCardId>>
 
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
@@ -45,6 +50,10 @@ interface CredentialStore {
     fun setLibraryGridView(enabled: Boolean)
     fun setQueueSwipeLeft(action: QueueSwipeAction)
     fun setQueueSwipeRight(action: QueueSwipeAction)
+    fun setFreeSpacePauseGb(gb: Int)
+    fun setFreeSpaceUseAltSpeed(useAltSpeed: Boolean)
+    fun setCockpitCardOrder(order: List<CockpitCardId>)
+    fun setCockpitCardHidden(card: CockpitCardId, hidden: Boolean)
     fun exportJson(passphrase: String? = null): String
     fun importJson(raw: String, passphrase: String? = null): Result<Int>
     fun getLastProfileId(type: ServiceType): Int?
@@ -102,6 +111,18 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     )
     override val queueSwipeRight: StateFlow<QueueSwipeAction> = _queueSwipeRight.asStateFlow()
 
+    private val _freeSpacePauseGb = MutableStateFlow(prefs.getInt(KEY_FREE_SPACE_GB, 0))
+    override val freeSpacePauseGb: StateFlow<Int> = _freeSpacePauseGb.asStateFlow()
+
+    private val _freeSpaceUseAltSpeed = MutableStateFlow(prefs.getBoolean(KEY_FREE_SPACE_ALT_SPEED, true))
+    override val freeSpaceUseAltSpeed: StateFlow<Boolean> = _freeSpaceUseAltSpeed.asStateFlow()
+
+    private val _cockpitCardOrder = MutableStateFlow(loadCardOrder())
+    override val cockpitCardOrder: StateFlow<List<CockpitCardId>> = _cockpitCardOrder.asStateFlow()
+
+    private val _hiddenCockpitCards = MutableStateFlow(loadHiddenCards())
+    override val hiddenCockpitCards: StateFlow<Set<CockpitCardId>> = _hiddenCockpitCards.asStateFlow()
+
     override fun getConfig(type: ServiceType): ServiceConfig =
         _configs.value[type] ?: ServiceConfig(type = type)
 
@@ -151,6 +172,30 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     override fun setQueueSwipeRight(action: QueueSwipeAction) {
         prefs.edit().putString(KEY_SWIPE_RIGHT, action.name).commit()
         _queueSwipeRight.value = action
+    }
+
+    override fun setFreeSpacePauseGb(gb: Int) {
+        val clamped = gb.coerceIn(0, 5000)
+        prefs.edit().putInt(KEY_FREE_SPACE_GB, clamped).commit()
+        _freeSpacePauseGb.value = clamped
+    }
+
+    override fun setFreeSpaceUseAltSpeed(useAltSpeed: Boolean) {
+        prefs.edit().putBoolean(KEY_FREE_SPACE_ALT_SPEED, useAltSpeed).commit()
+        _freeSpaceUseAltSpeed.value = useAltSpeed
+    }
+
+    override fun setCockpitCardOrder(order: List<CockpitCardId>) {
+        val normalized = (order + CockpitCardId.entries).distinct()
+        prefs.edit().putString(KEY_COCKPIT_ORDER, normalized.joinToString(",") { it.name }).commit()
+        _cockpitCardOrder.value = normalized
+    }
+
+    override fun setCockpitCardHidden(card: CockpitCardId, hidden: Boolean) {
+        if (card == CockpitCardId.HERO) return // Hero card is always visible
+        val next = if (hidden) _hiddenCockpitCards.value + card else _hiddenCockpitCards.value - card
+        prefs.edit().putString(KEY_COCKPIT_HIDDEN, next.joinToString(",") { it.name }).commit()
+        _hiddenCockpitCards.value = next
     }
 
     override fun exportJson(passphrase: String?): String {
@@ -206,6 +251,25 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _libraryGridView.value = false
         _queueSwipeLeft.value = QueueSwipeAction.DELETE
         _queueSwipeRight.value = QueueSwipeAction.PAUSE_RESUME
+        _freeSpacePauseGb.value = 0
+        _freeSpaceUseAltSpeed.value = true
+        _cockpitCardOrder.value = CockpitCardId.entries.toList()
+        _hiddenCockpitCards.value = emptySet()
+    }
+
+    private fun loadCardOrder(): List<CockpitCardId> {
+        val raw = prefs.getString(KEY_COCKPIT_ORDER, null)
+        if (raw.isNullOrBlank()) return CockpitCardId.entries.toList()
+        val parsed = raw.split(",").mapNotNull { runCatching { CockpitCardId.valueOf(it.trim()) }.getOrNull() }
+        return (parsed + CockpitCardId.entries).distinct()
+    }
+
+    private fun loadHiddenCards(): Set<CockpitCardId> {
+        val raw = prefs.getString(KEY_COCKPIT_HIDDEN, null)
+        if (raw.isNullOrBlank()) return emptySet()
+        return raw.split(",").mapNotNull { runCatching { CockpitCardId.valueOf(it.trim()) }.getOrNull() }
+            .filterNot { it == CockpitCardId.HERO }
+            .toSet()
     }
 
     private fun loadAllConfigs(): Map<ServiceType, ServiceConfig> =
@@ -231,6 +295,10 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_LIBRARY_GRID_VIEW = "library_grid_view"
         private const val KEY_SWIPE_LEFT = "queue_swipe_left"
         private const val KEY_SWIPE_RIGHT = "queue_swipe_right"
+        private const val KEY_FREE_SPACE_GB = "free_space_pause_gb"
+        private const val KEY_FREE_SPACE_ALT_SPEED = "free_space_use_alt_speed"
+        private const val KEY_COCKPIT_ORDER = "cockpit_card_order"
+        private const val KEY_COCKPIT_HIDDEN = "cockpit_card_hidden"
 
         private fun createEncryptedPrefsSafely(context: Context): SharedPreferences {
             return try {

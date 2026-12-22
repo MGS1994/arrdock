@@ -354,6 +354,13 @@ private fun ArrDockRoot(
     val libraryGridView by vm.libraryGridView.collectAsStateWithLifecycle()
     val queueSwipeLeft by vm.queueSwipeLeft.collectAsStateWithLifecycle()
     val queueSwipeRight by vm.queueSwipeRight.collectAsStateWithLifecycle()
+    val freeSpacePauseGb by vm.freeSpacePauseGb.collectAsStateWithLifecycle()
+    val freeSpaceUseAltSpeed by vm.freeSpaceUseAltSpeed.collectAsStateWithLifecycle()
+    val cockpitCardOrder by vm.cockpitCardOrder.collectAsStateWithLifecycle()
+    val hiddenCockpitCards by vm.hiddenCockpitCards.collectAsStateWithLifecycle()
+    val monthCalendar by vm.monthCalendar.collectAsStateWithLifecycle()
+    val manualImports by vm.manualImports.collectAsStateWithLifecycle()
+    val isLoadingManualImports by vm.isLoadingManualImports.collectAsStateWithLifecycle()
     val activities by vm.activities.collectAsStateWithLifecycle()
     val isLoadingLibrary by vm.isLoadingLibrary.collectAsStateWithLifecycle()
     val libraryStatus by vm.libraryStatus.collectAsStateWithLifecycle()
@@ -428,6 +435,10 @@ private fun ArrDockRoot(
                 upHistory = upHistory,
                 isManualRefreshing = isManualRefreshing,
                 refreshConfirm = refreshConfirm,
+                cardOrder = cockpitCardOrder,
+                hiddenCards = hiddenCockpitCards,
+                monthCalendar = monthCalendar,
+                onLoadMonthCalendar = vm::loadMonthCalendar,
                 onRefresh = vm::refreshManual,
                 onTogglePauseAll = vm::togglePauseAll,
                 onToggleAltSpeed = vm::toggleAltSpeed,
@@ -493,6 +504,11 @@ private fun ArrDockRoot(
                 onToggleGridView = { vm.setLibraryGridView(!libraryGridView) },
                 activities = activities,
                 onDismissActivity = vm::dismissActivity,
+                manualImports = manualImports,
+                isLoadingManualImports = isLoadingManualImports,
+                onScanManualImports = vm::loadManualImports,
+                onExecuteManualImport = vm::executeManualImport,
+                onClearManualImports = vm::clearManualImports,
                 initialSubTab = librarySubTabRequest,
                 onConsumeSubTab = { librarySubTabRequest = null },
                 isLoadingLibrary = isLoadingLibrary,
@@ -556,6 +572,10 @@ private fun ArrDockRoot(
                 accentTheme = accentTheme,
                 queueSwipeLeft = queueSwipeLeft,
                 queueSwipeRight = queueSwipeRight,
+                freeSpacePauseGb = freeSpacePauseGb,
+                freeSpaceUseAltSpeed = freeSpaceUseAltSpeed,
+                cockpitCardOrder = cockpitCardOrder,
+                hiddenCockpitCards = hiddenCockpitCards,
                 updateInfo = updateInfo,
                 updateStatus = updateStatus,
                 updateProgress = updateProgress,
@@ -575,6 +595,10 @@ private fun ArrDockRoot(
                 onSetAccentTheme = vm::setAccentTheme,
                 onSetQueueSwipeLeft = vm::setQueueSwipeLeft,
                 onSetQueueSwipeRight = vm::setQueueSwipeRight,
+                onSetFreeSpacePauseGb = vm::setFreeSpacePauseGb,
+                onSetFreeSpaceUseAltSpeed = vm::setFreeSpaceUseAltSpeed,
+                onMoveCockpitCard = vm::moveCockpitCard,
+                onToggleCockpitCardHidden = vm::toggleCockpitCardHidden,
                 onCheckUpdate = vm::checkForUpdate,
                 onInstallUpdate = vm::installUpdate,
                 onExportConfig = vm::exportConfigJson,

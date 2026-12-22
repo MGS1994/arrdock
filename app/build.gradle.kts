@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.arrdock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.9.0"
+        versionCode = 14
+        versionName = "1.9.1"
 
         // Override via -PgithubRepo="owner/repo" in GitHub Actions if forked.
         val githubRepo = (project.findProperty("githubRepo") as String?) ?: "MGS1994/arrdock"
@@ -111,6 +111,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.biometric)
+    implementation(libs.androidx.work.runtime.ktx)
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)

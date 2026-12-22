@@ -44,6 +44,7 @@ import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.model.AccentTheme
+import io.github.arrdock.core.model.CockpitCardId
 import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
@@ -61,6 +62,10 @@ fun SettingsScreen(
     accentTheme: AccentTheme = AccentTheme.CYAN,
     queueSwipeLeft: QueueSwipeAction = QueueSwipeAction.DELETE,
     queueSwipeRight: QueueSwipeAction = QueueSwipeAction.PAUSE_RESUME,
+    freeSpacePauseGb: Int = 0,
+    freeSpaceUseAltSpeed: Boolean = true,
+    cockpitCardOrder: List<CockpitCardId> = CockpitCardId.entries.toList(),
+    hiddenCockpitCards: Set<CockpitCardId> = emptySet(),
     updateInfo: UpdateInfo?,
     updateStatus: String?,
     updateProgress: Float?,
@@ -77,6 +82,10 @@ fun SettingsScreen(
     onSetAccentTheme: (AccentTheme) -> Unit = {},
     onSetQueueSwipeLeft: (QueueSwipeAction) -> Unit = {},
     onSetQueueSwipeRight: (QueueSwipeAction) -> Unit = {},
+    onSetFreeSpacePauseGb: (Int) -> Unit = {},
+    onSetFreeSpaceUseAltSpeed: (Boolean) -> Unit = {},
+    onMoveCockpitCard: (CockpitCardId, Int) -> Unit = { _, _ -> },
+    onToggleCockpitCardHidden: (CockpitCardId) -> Unit = {},
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (UpdateInfo) -> Unit,
     onExportConfig: (String?) -> String,
@@ -285,6 +294,84 @@ fun SettingsScreen(
                                 labelColor = ObsidianTokens.TextSecondary
                             )
                         )
+                    }
+                }
+            }
+        }
+
+        // Free-Space Auto-Pause / Alt-Speed Guard
+        item {
+            BentoCard {
+                Text("FREE-SPACE GUARD", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Amber)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Auto-throttle or pause qBittorrent when any disk drops below threshold (checked via WorkManager every 15 min).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ObsidianTokens.TextMuted
+                )
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val options = listOf(0, 5, 10, 25, 50, 100)
+                    items(options.size) { idx ->
+                        val gb = options[idx]
+                        FilterChip(
+                            selected = freeSpacePauseGb == gb,
+                            onClick = { onSetFreeSpacePauseGb(gb) },
+                            label = { Text(if (gb == 0) "Off" else "$gb GB", fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.AmberDim,
+                                selectedLabelColor = ObsidianTokens.Amber,
+                                containerColor = ObsidianTokens.CardSurfaceSolid,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
+                }
+                if (freeSpacePauseGb > 0) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = freeSpaceUseAltSpeed,
+                            onClick = { onSetFreeSpaceUseAltSpeed(true) },
+                            label = { Text("Enable Alt-Speed", fontSize = 10.sp) }
+                        )
+                        FilterChip(
+                            selected = !freeSpaceUseAltSpeed,
+                            onClick = { onSetFreeSpaceUseAltSpeed(false) },
+                            label = { Text("Pause All", fontSize = 10.sp) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Customize Cockpit Cards (reorder & show/hide)
+        item {
+            BentoCard {
+                Text("CUSTOMIZE COCKPIT", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                Spacer(Modifier.height(6.dp))
+                cockpitCardOrder.filterNot { it == CockpitCardId.HERO }.forEachIndexed { idx, card ->
+                    val visible = card !in hiddenCockpitCards
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = card.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (visible) ObsidianTokens.TextPrimary else ObsidianTokens.TextMuted,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onMoveCockpitCard(card, -1) }) {
+                                Text("↑", fontSize = 12.sp, color = ObsidianTokens.Cyan)
+                            }
+                            TextButton(onClick = { onMoveCockpitCard(card, 1) }) {
+                                Text("↓", fontSize = 12.sp, color = ObsidianTokens.Cyan)
+                            }
+                            Switch(checked = visible, onCheckedChange = { onToggleCockpitCardHidden(card) })
+                        }
                     }
                 }
             }

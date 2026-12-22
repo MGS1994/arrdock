@@ -380,6 +380,44 @@ class QBittorrentRepository {
         }
     }
 
+    suspend fun getGlobalLimits(config: ServiceConfig): io.github.arrdock.core.model.GlobalSpeedLimits =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext io.github.arrdock.core.model.GlobalSpeedLimits()
+            val dl = when (val res = getWithAuth(config, "/api/v2/transfer/downloadLimit")) {
+                is ApiResult.Success -> res.data.trim().toLongOrNull() ?: 0L
+                is ApiResult.Error -> 0L
+            }
+            val ul = when (val res = getWithAuth(config, "/api/v2/transfer/uploadLimit")) {
+                is ApiResult.Success -> res.data.trim().toLongOrNull() ?: 0L
+                is ApiResult.Error -> 0L
+            }
+            io.github.arrdock.core.model.GlobalSpeedLimits(dlLimitBytesPerSec = dl, ulLimitBytesPerSec = ul)
+        }
+
+    suspend fun setGlobalDownloadLimit(config: ServiceConfig, bytesPerSec: Long): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(
+                config,
+                "/api/v2/transfer/setDownloadLimit",
+                mapOf("limit" to bytesPerSec.coerceAtLeast(0L).toString())
+            )) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun setGlobalUploadLimit(config: ServiceConfig, bytesPerSec: Long): ApiResult<Unit> =
+        withContext(Dispatchers.IO) {
+            when (val res = postForm(
+                config,
+                "/api/v2/transfer/setUploadLimit",
+                mapOf("limit" to bytesPerSec.coerceAtLeast(0L).toString())
+            )) {
+                is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
     @Serializable
     private data class QBitPropsDto(
         @SerialName("dl_limit") val dlLimit: Long = 0L,

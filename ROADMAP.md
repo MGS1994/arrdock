@@ -13,22 +13,11 @@
 - **`v1.7.1`** — Security & reliability hardening: strict `BiometricPrompt` App Lock gating UI & polling (re-locks on background, preserves tab across rotation), fail-closed self-updater SHA-256 verification (exact filename match, partial APK cleanup, pre-release handling, 120s timeout), Speed widget signature permission & `goAsync()` coroutines, `CredentialStore` Keystore/`AEADBadTagException` recovery & synchronous `clearAll()`, per-service isolated OkHttp cookies & deduplicated Dual-URL fallback, tightened HTTP 200 checks, lifecycle-aware polling (`ON_STOP`) + serialized `refresh()` + error snackbars, Release CI unit test & secret gates
 - **`v1.8.0`** — Compact Library search bar with collapsible Filters & Sort drawer, persisted Grid/List view mode, real-time queue status (`Downloading %`, `Importing`, `Waiting to Import`) in Movie cards/details & Season episode lists, Library `Wanted` tab (`Missing` & `Cutoff Unmet`) with batch Search Selected, `.torrent` file picker/share intent (`application/x-bittorrent`) multipart upload to qBittorrent, System Health banner (`/api/v3/health` + Prowlarr `/api/v1/health`), quick action buttons (`Rescan Files`, `Rename`, `RSS Sync`), Jellyfin active stream controls (`Play/Pause`, `Stop`, `Send Message`), Launcher App Shortcuts (`Queue`, `Search & Add`, `Wanted`, `Alt-Speed`), `README.md` refresh
 - **`v1.9.0`** — Active-first Cockpit Live Queue prioritization, compact Queue search bar & collapsible Filters/Sort/Category drawer, configurable Queue swipe actions (`Pause/Play`, `Delete`, `Reannounce`, `Off`) in Settings, sleek animated Background Activity progress bar inside Library & Show/Movie Details (`Search`, `Refresh`, `Rescan Files`, `Rename`, `RSS Sync`), instant cold-start `"Syncing…"` state + progressive streaming refresh, `actions/setup-java@v5` CI bump
+- **`v1.9.1`** — Manual Import Browser (`/api/v3/manualimport`) sheet in Library `Wanted` tab, Sonarr/Radarr Tags & bulk editor APIs, qBittorrent global UL/DL speed limit APIs + Free-Space Guard (auto Alt-Speed or Pause All), Calendar Month View grid with `.ics` export, zero-cloud `WorkManager` periodic background alerts worker, Customizable Cockpit Cards settings (show/hide & reorder), per-service self-signed TLS toggle
 
 ---
 
-## `v1.9.1` — Planned *(Remaining Power-User Tools)*
-
-1. **Manual Import Browser (Sonarr & Radarr)** — expose `/api/v3/manualimport` so users can map mismatched/multi-part/wrong-season downloads to the right series/movie/episode from their phone
-2. **Tag Management & Bulk Actions** — filter Library and Queue by Sonarr/Radarr tags (`anime`, `4k`, `kids`, etc.) and bulk-update Quality Profile, Root Folder, Monitor status, or Tags
-3. **qBittorrent Ratio / Seeding Rules & Free-Space Auto-Pause** — per-tracker share ratio summary, inline global UL/DL limits, and local threshold option to auto-toggle Alt-Speed or pause downloads when disk free space drops below X GB
-4. **Calendar Month View + `.ics` Export** — swipeable monthly grid with poster thumbnails and Android Calendar export / premiere reminders
-5. **Background Alerts via `WorkManager`** *(Zero Cloud / Zero Firebase)* — optional periodic checks for low disk space, stalled downloads, or offline services even when ArrDock is closed
-6. **Custom Local TLS / Self-Signed Cert Toggle** — easier LAN HTTPS support for Caddy, Nginx Proxy Manager, or Step-CA
-7. **Customizable Cockpit Cards** — reorder/hide optional Cockpit sections
-
----
-
-## `v2.0.0` — Planned *(Batch 3 — Major Architecture & New Services)*
+## Upcoming / Next (`v2.0.0` — Planned)
 
 1. **Multi-Instance Support (e.g., Sonarr + Sonarr-Anime, Radarr + Radarr-4K)** — evolve `Models.kt` / `CredentialStore` from one config per `ServiceType` to multiple named instances with backup migration
 2. **SABnzbd / Transmission Support** *(Optional)* — alternate download client support alongside qBittorrent for Usenet or mixed setups
