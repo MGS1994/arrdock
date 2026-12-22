@@ -6,17 +6,21 @@ import androidx.lifecycle.viewModelScope
 import io.github.arrdock.ArrDockApp
 import io.github.arrdock.core.media.PosterLoader
 import io.github.arrdock.core.model.AccentTheme
+import io.github.arrdock.core.model.ActivityStatus
 import io.github.arrdock.core.model.ArrQueueWarning
+import io.github.arrdock.core.model.BackgroundActivity
 import io.github.arrdock.core.model.JellyseerrRequest
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.MediaSearchResult
 import io.github.arrdock.core.model.QualityProfile
+import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.ReleaseCandidate
 import io.github.arrdock.core.model.RootFolder
 import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.SeriesMonitorMode
 import io.github.arrdock.core.model.ServiceConfig
+import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentDetails
 import io.github.arrdock.core.model.TorrentItem
@@ -44,7 +48,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val localAlertsEnabled: StateFlow<Boolean> = container.credentialStore.localAlertsEnabled
     val accentTheme: StateFlow<AccentTheme> = container.credentialStore.accentTheme
     val libraryGridView: StateFlow<Boolean> = container.credentialStore.libraryGridView
+    val queueSwipeLeft: StateFlow<QueueSwipeAction> = container.credentialStore.queueSwipeLeft
+    val queueSwipeRight: StateFlow<QueueSwipeAction> = container.credentialStore.queueSwipeRight
     val posterLoader: PosterLoader = container.posterLoader
+
+    // Live background activity tracker (Search, Rename, Rescan, Refresh, RSS Sync)
+    private val activityIdGen = AtomicLong(1L)
+    private val _activities = MutableStateFlow<List<BackgroundActivity>>(emptyList())
+    val activities: StateFlow<List<BackgroundActivity>> = _activities.asStateFlow()
 
     // Torrent details state
     private val _torrentDetails = MutableStateFlow<TorrentDetails?>(null)
@@ -94,7 +105,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var releasesSource: ServiceType = ServiceType.SONARR
 
-    private val _snapshot = MutableStateFlow(CockpitSnapshot())
+    // Initialize immediately with configured service flags & loading=true so cold start never flashes "Off".
+    private val _snapshot = MutableStateFlow(
+        CockpitSnapshot(
+            health = ServiceType.entries.associateWith { type ->
+                val cfg = container.credentialStore.getConfig(type)
+                ServiceHealth(
+                    type = type,
+                    configured = cfg.isConfigured,
+                    online = false,
+                    loading = cfg.isConfigured
+                )
+            }
+        )
+    )
     val snapshot: StateFlow<CockpitSnapshot> = _snapshot.asStateFlow()
 
     private val _downHistory = MutableStateFlow<List<Long>>(emptyList())
@@ -217,7 +241,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (manual) _isManualRefreshing.value = true
             isSyncInFlight = true
             try {
-                val next = container.cockpitAggregator.refresh()
+                val next = container.cockpitAggregator.refreshProgressive(_snapshot.value) { partial ->
+                    if (gen >= refreshGeneration.get()) {
+                        _snapshot.value = partial
+                    }
+                }
                 // Ignore stale responses if a newer refresh was triggered while this was in flight.
                 if (gen >= refreshGeneration.get()) {
                     _snapshot.value = next
@@ -460,12 +488,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun searchEpisode(episode: SeriesEpisode) {
-        viewModelScope.launch {
+        val epLabel = "S${episode.seasonNumber}E${episode.episodeNumber}"
+        runWithActivity("Searching $epLabel", episode.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            when (val res = container.sonarrRepository.triggerEpisodeSearch(cfg, episode.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Searching S${episode.seasonNumber}E${episode.episodeNumber}: ${episode.title}"
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.sonarrRepository.triggerEpisodeSearch(cfg, episode.id)
         }
     }
 
@@ -486,32 +512,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun searchMissingSeries(series: LibrarySeries) {
-        viewModelScope.launch {
+        runWithActivity("Searching Missing", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            when (val res = container.sonarrRepository.triggerSeriesSearchMissing(cfg, series.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Searching missing episodes for ${series.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.sonarrRepository.triggerSeriesSearchMissing(cfg, series.id)
         }
     }
 
     fun searchSeason(series: LibrarySeries, seasonNumber: Int) {
-        viewModelScope.launch {
+        runWithActivity("Searching Season $seasonNumber", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            when (val res = container.sonarrRepository.triggerSeasonSearch(cfg, series.id, seasonNumber)) {
-                is ApiResult.Success -> _libraryStatus.value = "Searching Season $seasonNumber of ${series.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.sonarrRepository.triggerSeasonSearch(cfg, series.id, seasonNumber)
         }
     }
 
     fun refreshSeries(series: LibrarySeries) {
-        viewModelScope.launch {
+        runWithActivity("Refreshing Series", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            when (val res = container.sonarrRepository.triggerSeriesRefresh(cfg, series.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Refreshing & rescanning ${series.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.sonarrRepository.triggerSeriesRefresh(cfg, series.id)
         }
     }
 
@@ -545,22 +562,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun searchMovie(movie: LibraryMovie) {
-        viewModelScope.launch {
+        runWithActivity("Searching Movie", movie.title, ServiceType.RADARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
-            when (val res = container.radarrRepository.triggerMovieSearch(cfg, movie.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Searching for ${movie.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.radarrRepository.triggerMovieSearch(cfg, movie.id)
         }
     }
 
     fun refreshMovie(movie: LibraryMovie) {
-        viewModelScope.launch {
+        runWithActivity("Refreshing Movie", movie.title, ServiceType.RADARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
-            when (val res = container.radarrRepository.triggerMovieRefresh(cfg, movie.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Refreshing & rescanning ${movie.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.radarrRepository.triggerMovieRefresh(cfg, movie.id)
         }
     }
 
@@ -1052,54 +1063,82 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun triggerRssSync(source: ServiceType) {
+    fun setQueueSwipeLeft(action: QueueSwipeAction) {
+        container.credentialStore.setQueueSwipeLeft(action)
+    }
+
+    fun setQueueSwipeRight(action: QueueSwipeAction) {
+        container.credentialStore.setQueueSwipeRight(action)
+    }
+
+    fun dismissActivity(id: Long) {
+        _activities.value = _activities.value.filterNot { it.id == id }
+    }
+
+    private fun runWithActivity(
+        label: String,
+        detail: String,
+        service: ServiceType,
+        block: suspend () -> ApiResult<Unit>
+    ) {
+        val id = activityIdGen.getAndIncrement()
+        val running = BackgroundActivity(
+            id = id,
+            label = label,
+            detail = detail,
+            status = ActivityStatus.RUNNING,
+            service = service
+        )
+        _activities.value = (listOf(running) + _activities.value).take(4)
         viewModelScope.launch {
+            val res = block()
+            val finalStatus = if (res is ApiResult.Success) ActivityStatus.DONE else ActivityStatus.ERROR
+            val finalDetail = when (res) {
+                is ApiResult.Success -> "$detail • Sent to ${service.label}"
+                is ApiResult.Error -> res.message
+            }
+            _activities.value = _activities.value.map {
+                if (it.id == id) it.copy(status = finalStatus, detail = finalDetail) else it
+            }
+            _libraryStatus.value = if (res is ApiResult.Success) "$label: $detail" else finalDetail
+            delay(4500L)
+            _activities.value = _activities.value.filterNot { it.id == id }
+        }
+    }
+
+    fun triggerRssSync(source: ServiceType) {
+        runWithActivity("RSS Sync", source.label, source) {
             val repo = if (source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
             val cfg = container.credentialStore.getConfig(source)
-            when (val res = repo.triggerRssSync(cfg)) {
-                is ApiResult.Success -> _libraryStatus.value = "${source.label}: RSS Sync queued."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            repo.triggerRssSync(cfg)
         }
     }
 
     fun triggerRenameSeries(series: LibrarySeries) {
-        viewModelScope.launch {
+        runWithActivity("Renaming Files", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            when (val res = container.sonarrRepository.triggerRenameSeries(cfg, series.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Rename queued for ${series.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.sonarrRepository.triggerRenameSeries(cfg, series.id)
         }
     }
 
     fun triggerRenameMovie(movie: LibraryMovie) {
-        viewModelScope.launch {
+        runWithActivity("Renaming Files", movie.title, ServiceType.RADARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
-            when (val res = container.radarrRepository.triggerRenameMovie(cfg, movie.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Rename queued for ${movie.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.radarrRepository.triggerRenameMovie(cfg, movie.id)
         }
     }
 
     fun triggerRescanSeries(series: LibrarySeries) {
-        viewModelScope.launch {
+        runWithActivity("Scanning Files", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            when (val res = container.sonarrRepository.triggerRescanSeries(cfg, series.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Rescan queued for ${series.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.sonarrRepository.triggerRescanSeries(cfg, series.id)
         }
     }
 
     fun triggerRescanMovie(movie: LibraryMovie) {
-        viewModelScope.launch {
+        runWithActivity("Scanning Files", movie.title, ServiceType.RADARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
-            when (val res = container.radarrRepository.triggerRescanMovie(cfg, movie.id)) {
-                is ApiResult.Success -> _libraryStatus.value = "Rescan queued for ${movie.title}."
-                is ApiResult.Error -> _libraryStatus.value = res.message
-            }
+            container.radarrRepository.triggerRescanMovie(cfg, movie.id)
         }
     }
 

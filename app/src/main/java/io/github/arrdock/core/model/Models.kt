@@ -21,6 +21,24 @@ enum class AccentTheme(val label: String, val colorHex: Long) {
     AMBER("Amber", 0xFFF59E0B)
 }
 
+@Serializable
+enum class QueueSwipeAction(val label: String) {
+    PAUSE_RESUME("Pause/Play"),
+    DELETE("Delete"),
+    REANNOUNCE("Reannounce"),
+    NONE("Off")
+}
+
+enum class ActivityStatus { RUNNING, DONE, ERROR }
+
+data class BackgroundActivity(
+    val id: Long,
+    val label: String,
+    val detail: String = "",
+    val status: ActivityStatus = ActivityStatus.RUNNING,
+    val service: ServiceType? = null
+)
+
 enum class SeriesMonitorMode(val apiValue: String, val label: String) {
     ALL("all", "All Episodes"),
     FUTURE("future", "Future Episodes"),
@@ -79,7 +97,8 @@ data class ServiceHealth(
     val online: Boolean,
     val latencyMs: Long? = null,
     val version: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val loading: Boolean = false
 )
 
 data class DiskInfo(
@@ -126,11 +145,36 @@ data class TorrentItem(
     val isDownloading: Boolean
         get() = state in setOf("downloading", "metaDL", "stalledDL", "queuedDL", "checkingDL", "allocating", "forcedDL")
 
+    val isActivelyDownloading: Boolean
+        get() = !isPaused && (dlSpeed > 0L || state in setOf("downloading", "forcedDL", "metaDL", "allocating", "checkingDL"))
+
     val isStalled: Boolean
         get() = state.contains("stalled", ignoreCase = true) || state.equals("error", ignoreCase = true) || state.equals("missingFiles", ignoreCase = true)
 
     val isSeeding: Boolean
         get() = state in setOf("uploading", "stalledUP", "queuedUP", "forcedUP", "checkingUP")
+}
+
+/**
+ * Orders torrents for the Cockpit Live Queue preview so actively downloading items
+ * always appear above queued/waiting, seeding, and paused items.
+ */
+fun prioritizeCockpitQueue(torrents: List<TorrentItem>, limit: Int = 4): List<TorrentItem> {
+    return torrents.sortedWith(
+        compareBy<TorrentItem> { t ->
+            when {
+                t.isActivelyDownloading && t.dlSpeed > 0L -> 0
+                t.isActivelyDownloading -> 1
+                t.isDownloading && !t.isPaused -> 2
+                t.isSeeding && t.ulSpeed > 0L -> 3
+                t.isPaused -> 5
+                else -> 4
+            }
+        }
+            .thenByDescending { it.dlSpeed }
+            .thenByDescending { it.ulSpeed }
+            .thenByDescending { it.progress }
+    ).take(limit)
 }
 
 data class TransferSummary(

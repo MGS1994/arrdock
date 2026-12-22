@@ -44,6 +44,7 @@ import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.model.AccentTheme
+import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
@@ -58,6 +59,8 @@ fun SettingsScreen(
     appLockEnabled: Boolean = false,
     localAlertsEnabled: Boolean = false,
     accentTheme: AccentTheme = AccentTheme.CYAN,
+    queueSwipeLeft: QueueSwipeAction = QueueSwipeAction.DELETE,
+    queueSwipeRight: QueueSwipeAction = QueueSwipeAction.PAUSE_RESUME,
     updateInfo: UpdateInfo?,
     updateStatus: String?,
     updateProgress: Float?,
@@ -72,6 +75,8 @@ fun SettingsScreen(
     onSetAppLockEnabled: (Boolean) -> Unit = {},
     onSetLocalAlertsEnabled: (Boolean) -> Unit = {},
     onSetAccentTheme: (AccentTheme) -> Unit = {},
+    onSetQueueSwipeLeft: (QueueSwipeAction) -> Unit = {},
+    onSetQueueSwipeRight: (QueueSwipeAction) -> Unit = {},
     onCheckUpdate: () -> Unit,
     onInstallUpdate: (UpdateInfo) -> Unit,
     onExportConfig: (String?) -> String,
@@ -236,6 +241,51 @@ fun SettingsScreen(
                         Text("Notify on low disk, stalled downloads & offline services", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
                     }
                     Switch(checked = localAlertsEnabled, onCheckedChange = onSetLocalAlertsEnabled)
+                }
+            }
+        }
+
+        // Queue Swipe Actions
+        item {
+            BentoCard {
+                Text("QUEUE SWIPE ACTIONS", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                Spacer(Modifier.height(8.dp))
+                Text("Swipe Right →", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextSecondary)
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(QueueSwipeAction.entries.size) { idx ->
+                        val action = QueueSwipeAction.entries[idx]
+                        FilterChip(
+                            selected = queueSwipeRight == action,
+                            onClick = { onSetQueueSwipeRight(action) },
+                            label = { Text(action.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.CyanDim,
+                                selectedLabelColor = ObsidianTokens.Cyan,
+                                containerColor = ObsidianTokens.CardSurfaceSolid,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text("← Swipe Left", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextSecondary)
+                Spacer(Modifier.height(4.dp))
+                androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(QueueSwipeAction.entries.size) { idx ->
+                        val action = QueueSwipeAction.entries[idx]
+                        FilterChip(
+                            selected = queueSwipeLeft == action,
+                            onClick = { onSetQueueSwipeLeft(action) },
+                            label = { Text(action.label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.RoseDim,
+                                selectedLabelColor = ObsidianTokens.Rose,
+                                containerColor = ObsidianTokens.CardSurfaceSolid,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
                 }
             }
         }

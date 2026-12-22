@@ -1,6 +1,9 @@
 package io.github.arrdock.ui.queue
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,18 +13,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -34,17 +41,24 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -57,6 +71,7 @@ import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.design.TabularText
 import io.github.arrdock.core.model.Formatters
+import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.TorrentDetails
 import io.github.arrdock.core.model.TorrentItem
 
@@ -86,6 +101,8 @@ fun QueueScreen(
     isManualRefreshing: Boolean = false,
     torrentDetails: TorrentDetails? = null,
     isLoadingTorrentDetails: Boolean = false,
+    swipeLeftAction: QueueSwipeAction = QueueSwipeAction.DELETE,
+    swipeRightAction: QueueSwipeAction = QueueSwipeAction.PAUSE_RESUME,
     onRefresh: () -> Unit = {},
     onConfigureQbit: () -> Unit = {},
     onTogglePauseAll: () -> Unit = {},
@@ -108,7 +125,8 @@ fun QueueScreen(
     var sort by remember { mutableStateOf(QueueSort.SPEED) }
     var selectedCategory by remember { mutableStateOf<String?>(null) }
     var selectedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var searchQuery by remember { mutableStateOf("") }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TorrentItem?>(null) }
     var selectedTorrent by remember { mutableStateOf<TorrentItem?>(null) }
 
@@ -142,8 +160,16 @@ fun QueueScreen(
         }
     }
 
+    val activeFilterLabel = remember(filter, sort, selectedCategory) {
+        listOfNotNull(
+            filter.takeIf { it != QueueFilter.ALL }?.label,
+            sort.takeIf { it != QueueSort.SPEED }?.label,
+            selectedCategory?.takeIf { it.isNotBlank() }
+        ).joinToString(" • ").ifBlank { null }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
-        Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 10.dp)) {
+        Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -156,80 +182,165 @@ fun QueueScreen(
                 )
             }
 
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text("Filter queue…", color = ObsidianTokens.TextMuted) },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = ObsidianTokens.Cyan) },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            Spacer(Modifier.height(8.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(QueueFilter.entries) { f ->
-                    FilterChip(
-                        selected = filter == f,
-                        onClick = { filter = f },
-                        label = { Text(f.label, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ObsidianTokens.CyanDim,
-                            selectedLabelColor = ObsidianTokens.Cyan,
-                            containerColor = ObsidianTokens.CardSurfaceSolid,
-                            labelColor = ObsidianTokens.TextSecondary
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianTokens.CardSurfaceSolid,
+                    border = BorderStroke(1.dp, ObsidianTokens.CardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = ObsidianTokens.Cyan,
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search queue…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ObsidianTokens.TextMuted,
+                                    maxLines = 1
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = TextStyle(fontSize = 13.sp, color = ObsidianTokens.TextPrimary),
+                                cursorBrush = SolidColor(ObsidianTokens.Cyan),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(24.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Clear",
+                                    tint = ObsidianTokens.TextMuted,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                val filterActive = showFilters || activeFilterLabel != null
+                Surface(
+                    onClick = { showFilters = !showFilters },
+                    modifier = Modifier.height(40.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (filterActive) ObsidianTokens.CyanDim else ObsidianTokens.CardSurfaceSolid,
+                    border = BorderStroke(
+                        1.dp,
+                        if (filterActive) ObsidianTokens.Cyan.copy(alpha = 0.4f) else ObsidianTokens.CardBorder
                     )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Filters & Sort",
+                            tint = if (filterActive) ObsidianTokens.Cyan else ObsidianTokens.TextSecondary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        if (!activeFilterLabel.isNullOrBlank()) {
+                            Text(
+                                text = activeFilterLabel,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ObsidianTokens.Cyan,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(QueueSort.entries) { s ->
-                    FilterChip(
-                        selected = sort == s,
-                        onClick = { sort = s },
-                        label = { Text("Sort: ${s.label}", fontSize = 11.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ObsidianTokens.EmeraldDim,
-                            selectedLabelColor = ObsidianTokens.Emerald,
-                            containerColor = ObsidianTokens.Surface,
-                            labelColor = ObsidianTokens.TextMuted
-                        )
-                    )
-                }
-            }
-
-            if (categories.isNotEmpty()) {
+            if (showFilters) {
+                Spacer(Modifier.height(4.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    item {
+                    items(QueueFilter.entries) { f ->
                         FilterChip(
-                            selected = selectedCategory == null,
-                            onClick = { selectedCategory = null },
-                            label = { Text("All cats", fontSize = 10.sp) },
+                            selected = filter == f,
+                            onClick = { filter = f },
+                            label = { Text(f.label, fontSize = 11.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ObsidianTokens.VioletDim,
-                                selectedLabelColor = ObsidianTokens.Violet,
-                                containerColor = ObsidianTokens.Surface,
-                                labelColor = ObsidianTokens.TextMuted
+                                selectedContainerColor = ObsidianTokens.CyanDim,
+                                selectedLabelColor = ObsidianTokens.Cyan,
+                                containerColor = ObsidianTokens.CardSurfaceSolid,
+                                labelColor = ObsidianTokens.TextSecondary
                             )
                         )
                     }
-                    items(categories) { cat ->
+                }
+
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(QueueSort.entries) { s ->
                         FilterChip(
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text(cat, fontSize = 10.sp) },
+                            selected = sort == s,
+                            onClick = { sort = s },
+                            label = { Text("Sort: ${s.label}", fontSize = 10.sp) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ObsidianTokens.VioletDim,
-                                selectedLabelColor = ObsidianTokens.Violet,
+                                selectedContainerColor = ObsidianTokens.EmeraldDim,
+                                selectedLabelColor = ObsidianTokens.Emerald,
                                 containerColor = ObsidianTokens.Surface,
                                 labelColor = ObsidianTokens.TextMuted
                             )
                         )
                     }
                 }
+
+                if (categories.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedCategory == null,
+                                onClick = { selectedCategory = null },
+                                label = { Text("All cats", fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ObsidianTokens.VioletDim,
+                                    selectedLabelColor = ObsidianTokens.Violet,
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextMuted
+                                )
+                            )
+                        }
+                        items(categories) { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                                label = { Text(cat, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ObsidianTokens.VioletDim,
+                                    selectedLabelColor = ObsidianTokens.Violet,
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextMuted
+                                )
+                            )
+                        }
+                    }
+                }
             }
+
+            Spacer(Modifier.height(4.dp))
 
             if (selectedHashes.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -325,8 +436,11 @@ fun QueueScreen(
             } else if (filtered.isEmpty()) {
                 BentoCard(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
                     Text(
-                        text = if (searchQuery.isNotBlank()) "No torrents match \"$searchQuery\"."
-                        else "No torrents match \"${filter.label}\".",
+                        text = when {
+                            torrents.isEmpty() -> "No active torrents in queue."
+                            searchQuery.isNotBlank() -> "No torrents match \"$searchQuery\"."
+                            else -> "No torrents match \"${filter.label}\"."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = ObsidianTokens.TextSecondary
                     )
@@ -348,12 +462,92 @@ fun QueueScreen(
                             torrent.progress >= 1f -> ObsidianTokens.Emerald
                             else -> ObsidianTokens.Cyan
                         }
-                        BentoCard(
-                            onClick = {
-                                selectedTorrent = torrent
-                                onOpenTorrentDetails(torrent)
+                        val dismissState = rememberSwipeToDismissBoxState(
+                            confirmValueChange = { value ->
+                                val action = when (value) {
+                                    SwipeToDismissBoxValue.StartToEnd -> swipeRightAction
+                                    SwipeToDismissBoxValue.EndToStart -> swipeLeftAction
+                                    SwipeToDismissBoxValue.Settled -> QueueSwipeAction.NONE
+                                }
+                                if (action != QueueSwipeAction.NONE) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    when (action) {
+                                        QueueSwipeAction.PAUSE_RESUME -> onTogglePause(torrent)
+                                        QueueSwipeAction.DELETE -> pendingDelete = torrent
+                                        QueueSwipeAction.REANNOUNCE -> onReannounce(torrent)
+                                        QueueSwipeAction.NONE -> Unit
+                                    }
+                                }
+                                false // Always snap back smoothly; Delete waits for confirmation.
+                            }
+                        )
+                        SwipeToDismissBox(
+                            state = dismissState,
+                            enableDismissFromStartToEnd = swipeRightAction != QueueSwipeAction.NONE,
+                            enableDismissFromEndToStart = swipeLeftAction != QueueSwipeAction.NONE,
+                            backgroundContent = {
+                                val dir = dismissState.dismissDirection
+                                val action = when (dir) {
+                                    SwipeToDismissBoxValue.StartToEnd -> swipeRightAction
+                                    SwipeToDismissBoxValue.EndToStart -> swipeLeftAction
+                                    else -> QueueSwipeAction.NONE
+                                }
+                                val bgColor = when (action) {
+                                    QueueSwipeAction.DELETE -> ObsidianTokens.RoseDim
+                                    QueueSwipeAction.PAUSE_RESUME -> if (torrent.isPaused) ObsidianTokens.EmeraldDim else ObsidianTokens.CyanDim
+                                    QueueSwipeAction.REANNOUNCE -> ObsidianTokens.AmberDim
+                                    QueueSwipeAction.NONE -> androidx.compose.ui.graphics.Color.Transparent
+                                }
+                                val fgColor = when (action) {
+                                    QueueSwipeAction.DELETE -> ObsidianTokens.Rose
+                                    QueueSwipeAction.PAUSE_RESUME -> if (torrent.isPaused) ObsidianTokens.Emerald else ObsidianTokens.Cyan
+                                    QueueSwipeAction.REANNOUNCE -> ObsidianTokens.Amber
+                                    QueueSwipeAction.NONE -> ObsidianTokens.TextMuted
+                                }
+                                val align = if (dir == SwipeToDismissBoxValue.StartToEnd) Alignment.CenterStart else Alignment.CenterEnd
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(bgColor)
+                                        .padding(horizontal = 20.dp),
+                                    contentAlignment = align
+                                ) {
+                                    if (action != QueueSwipeAction.NONE) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = when (action) {
+                                                    QueueSwipeAction.DELETE -> Icons.Rounded.Delete
+                                                    QueueSwipeAction.PAUSE_RESUME -> if (torrent.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause
+                                                    QueueSwipeAction.REANNOUNCE -> Icons.Rounded.Refresh
+                                                    QueueSwipeAction.NONE -> Icons.Rounded.Pause
+                                                },
+                                                contentDescription = action.label,
+                                                tint = fgColor,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = if (action == QueueSwipeAction.PAUSE_RESUME) {
+                                                    if (torrent.isPaused) "Resume" else "Pause"
+                                                } else action.label,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = fgColor
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         ) {
+                            BentoCard(
+                                onClick = {
+                                    selectedTorrent = torrent
+                                    onOpenTorrentDetails(torrent)
+                                }
+                            ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -427,6 +621,7 @@ fun QueueScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

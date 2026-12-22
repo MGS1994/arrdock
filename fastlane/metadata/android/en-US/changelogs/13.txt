@@ -1,0 +1,7 @@
+ArrDock v1.9.0
+- Cockpit Live Queue now always prioritizes actively downloading torrents above queued/waiting, seeding, and paused items
+- Compact Queue search bar with collapsible Filters, Sort & Category drawer (matching Library) and cleaner empty-state text
+- Configurable Queue swipe actions (Swipe Right / Swipe Left: Pause/Play, Delete, Reannounce, or Off) with Settings picker and safe Delete confirmation
+- Sleek animated Background Activity progress bar shown right inside Library, Show Details & Movie Details for Search, Refresh, Rescan Files, Rename & RSS Sync
+- Instant cold-start service state (shows "Syncing…" instead of "Off" / "Connect your stack") plus progressive streaming refresh so fast services render immediately without waiting on slower calls
+- Updated GitHub Actions setup-java to v5

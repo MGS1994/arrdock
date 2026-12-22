@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import io.github.arrdock.core.model.AccentTheme
+import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.network.NetworkFactory
@@ -31,6 +32,8 @@ interface CredentialStore {
     val localAlertsEnabled: StateFlow<Boolean>
     val accentTheme: StateFlow<AccentTheme>
     val libraryGridView: StateFlow<Boolean>
+    val queueSwipeLeft: StateFlow<QueueSwipeAction>
+    val queueSwipeRight: StateFlow<QueueSwipeAction>
 
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
@@ -40,6 +43,8 @@ interface CredentialStore {
     fun setLocalAlertsEnabled(enabled: Boolean)
     fun setAccentTheme(theme: AccentTheme)
     fun setLibraryGridView(enabled: Boolean)
+    fun setQueueSwipeLeft(action: QueueSwipeAction)
+    fun setQueueSwipeRight(action: QueueSwipeAction)
     fun exportJson(passphrase: String? = null): String
     fun importJson(raw: String, passphrase: String? = null): Result<Int>
     fun getLastProfileId(type: ServiceType): Int?
@@ -83,6 +88,20 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     private val _libraryGridView = MutableStateFlow(prefs.getBoolean(KEY_LIBRARY_GRID_VIEW, false))
     override val libraryGridView: StateFlow<Boolean> = _libraryGridView.asStateFlow()
 
+    private val _queueSwipeLeft = MutableStateFlow(
+        runCatching {
+            QueueSwipeAction.valueOf(prefs.getString(KEY_SWIPE_LEFT, QueueSwipeAction.DELETE.name) ?: QueueSwipeAction.DELETE.name)
+        }.getOrDefault(QueueSwipeAction.DELETE)
+    )
+    override val queueSwipeLeft: StateFlow<QueueSwipeAction> = _queueSwipeLeft.asStateFlow()
+
+    private val _queueSwipeRight = MutableStateFlow(
+        runCatching {
+            QueueSwipeAction.valueOf(prefs.getString(KEY_SWIPE_RIGHT, QueueSwipeAction.PAUSE_RESUME.name) ?: QueueSwipeAction.PAUSE_RESUME.name)
+        }.getOrDefault(QueueSwipeAction.PAUSE_RESUME)
+    )
+    override val queueSwipeRight: StateFlow<QueueSwipeAction> = _queueSwipeRight.asStateFlow()
+
     override fun getConfig(type: ServiceType): ServiceConfig =
         _configs.value[type] ?: ServiceConfig(type = type)
 
@@ -122,6 +141,16 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     override fun setLibraryGridView(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LIBRARY_GRID_VIEW, enabled).commit()
         _libraryGridView.value = enabled
+    }
+
+    override fun setQueueSwipeLeft(action: QueueSwipeAction) {
+        prefs.edit().putString(KEY_SWIPE_LEFT, action.name).commit()
+        _queueSwipeLeft.value = action
+    }
+
+    override fun setQueueSwipeRight(action: QueueSwipeAction) {
+        prefs.edit().putString(KEY_SWIPE_RIGHT, action.name).commit()
+        _queueSwipeRight.value = action
     }
 
     override fun exportJson(passphrase: String?): String {
@@ -175,6 +204,8 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _localAlertsEnabled.value = false
         _accentTheme.value = AccentTheme.CYAN
         _libraryGridView.value = false
+        _queueSwipeLeft.value = QueueSwipeAction.DELETE
+        _queueSwipeRight.value = QueueSwipeAction.PAUSE_RESUME
     }
 
     private fun loadAllConfigs(): Map<ServiceType, ServiceConfig> =
@@ -198,6 +229,8 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_LOCAL_ALERTS = "local_alerts_enabled"
         private const val KEY_ACCENT_THEME = "accent_theme"
         private const val KEY_LIBRARY_GRID_VIEW = "library_grid_view"
+        private const val KEY_SWIPE_LEFT = "queue_swipe_left"
+        private const val KEY_SWIPE_RIGHT = "queue_swipe_right"
 
         private fun createEncryptedPrefsSafely(context: Context): SharedPreferences {
             return try {

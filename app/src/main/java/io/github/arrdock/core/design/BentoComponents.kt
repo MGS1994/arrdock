@@ -253,3 +253,89 @@ fun SpeedSparkline(
         drawSeries(downSamples, ObsidianTokens.Cyan, 0.22f)
     }
 }
+
+@Composable
+fun BackgroundActivityBanner(
+    activities: List<io.github.arrdock.core.model.BackgroundActivity>,
+    onDismiss: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (activities.isEmpty()) return
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        activities.take(3).forEach { act ->
+            val accent = when (act.status) {
+                io.github.arrdock.core.model.ActivityStatus.RUNNING -> ObsidianTokens.Cyan
+                io.github.arrdock.core.model.ActivityStatus.DONE -> ObsidianTokens.Emerald
+                io.github.arrdock.core.model.ActivityStatus.ERROR -> ObsidianTokens.Rose
+            }
+            val badge = when (act.status) {
+                io.github.arrdock.core.model.ActivityStatus.RUNNING -> "RUNNING"
+                io.github.arrdock.core.model.ActivityStatus.DONE -> "DONE"
+                io.github.arrdock.core.model.ActivityStatus.ERROR -> "FAILED"
+            }
+            BentoCard(
+                accentGlow = accent,
+                borderColor = accent.copy(alpha = 0.4f),
+                contentPadding = 10.dp,
+                onClick = { onDismiss(act.id) }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        StatusDot(color = accent, size = 7.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = act.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ObsidianTokens.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (act.detail.isNotBlank()) {
+                                Text(
+                                    text = act.detail,
+                                    fontSize = 10.sp,
+                                    color = ObsidianTokens.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = badge,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+                if (act.status == io.github.arrdock.core.model.ActivityStatus.RUNNING) {
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(4.dp)),
+                        color = accent,
+                        trackColor = Color(0xFF1A2233)
+                    )
+                } else if (act.status == io.github.arrdock.core.model.ActivityStatus.DONE) {
+                    androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+                    BentoProgressBar(progress = 1f, color = ObsidianTokens.Emerald, height = 4.dp)
+                }
+            }
+        }
+    }
+}

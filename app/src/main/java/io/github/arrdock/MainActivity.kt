@@ -352,6 +352,9 @@ private fun ArrDockRoot(
     val wantedCutoff by vm.wantedCutoff.collectAsStateWithLifecycle()
     val isLoadingWanted by vm.isLoadingWanted.collectAsStateWithLifecycle()
     val libraryGridView by vm.libraryGridView.collectAsStateWithLifecycle()
+    val queueSwipeLeft by vm.queueSwipeLeft.collectAsStateWithLifecycle()
+    val queueSwipeRight by vm.queueSwipeRight.collectAsStateWithLifecycle()
+    val activities by vm.activities.collectAsStateWithLifecycle()
     val isLoadingLibrary by vm.isLoadingLibrary.collectAsStateWithLifecycle()
     val libraryStatus by vm.libraryStatus.collectAsStateWithLifecycle()
     val seasonEpisodes by vm.seasonEpisodes.collectAsStateWithLifecycle()
@@ -452,6 +455,8 @@ private fun ArrDockRoot(
                 isManualRefreshing = isQueueRefreshing,
                 torrentDetails = torrentDetails,
                 isLoadingTorrentDetails = isLoadingTorrentDetails,
+                swipeLeftAction = queueSwipeLeft,
+                swipeRightAction = queueSwipeRight,
                 onRefresh = vm::refreshQueueOnly,
                 onConfigureQbit = {
                     focusServiceName = ServiceType.QBITTORRENT.name
@@ -486,6 +491,8 @@ private fun ArrDockRoot(
                 onBatchSearchWanted = vm::batchSearchWanted,
                 isGridView = libraryGridView,
                 onToggleGridView = { vm.setLibraryGridView(!libraryGridView) },
+                activities = activities,
+                onDismissActivity = vm::dismissActivity,
                 initialSubTab = librarySubTabRequest,
                 onConsumeSubTab = { librarySubTabRequest = null },
                 isLoadingLibrary = isLoadingLibrary,
@@ -547,6 +554,8 @@ private fun ArrDockRoot(
                 appLockEnabled = appLockEnabled,
                 localAlertsEnabled = localAlertsEnabled,
                 accentTheme = accentTheme,
+                queueSwipeLeft = queueSwipeLeft,
+                queueSwipeRight = queueSwipeRight,
                 updateInfo = updateInfo,
                 updateStatus = updateStatus,
                 updateProgress = updateProgress,
@@ -564,6 +573,8 @@ private fun ArrDockRoot(
                 },
                 onSetLocalAlertsEnabled = vm::setLocalAlertsEnabled,
                 onSetAccentTheme = vm::setAccentTheme,
+                onSetQueueSwipeLeft = vm::setQueueSwipeLeft,
+                onSetQueueSwipeRight = vm::setQueueSwipeRight,
                 onCheckUpdate = vm::checkForUpdate,
                 onInstallUpdate = vm::installUpdate,
                 onExportConfig = vm::exportConfigJson,

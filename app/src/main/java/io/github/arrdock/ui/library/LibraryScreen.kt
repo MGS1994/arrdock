@@ -137,6 +137,8 @@ fun LibraryScreen(
     onBatchSearchWanted: (List<WantedItem>) -> Unit = {},
     isGridView: Boolean = false,
     onToggleGridView: () -> Unit = {},
+    activities: List<io.github.arrdock.core.model.BackgroundActivity> = emptyList(),
+    onDismissActivity: (Long) -> Unit = {},
     initialSubTab: String? = null,
     onConsumeSubTab: () -> Unit = {},
     isLoadingLibrary: Boolean,
@@ -300,7 +302,13 @@ fun LibraryScreen(
                 }
             }
 
-            if (!libraryStatus.isNullOrBlank() && tab != LibraryTab.ADD) {
+            if (activities.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                io.github.arrdock.core.design.BackgroundActivityBanner(
+                    activities = activities,
+                    onDismiss = onDismissActivity
+                )
+            } else if (!libraryStatus.isNullOrBlank() && tab != LibraryTab.ADD) {
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = libraryStatus,
@@ -576,6 +584,8 @@ fun LibraryScreen(
             seasonEpisodes = seasonEpisodes,
             episodeQueueMap = episodeQueueMap,
             loadingSeasonKey = loadingSeasonKey,
+            activities = activities,
+            onDismissActivity = onDismissActivity,
             onDismiss = { selectedSeries = null },
             onToggleMonitored = { onToggleSeriesMonitored(series) },
             onSearchMissing = { onSearchMissingSeries(series) },
@@ -603,6 +613,8 @@ fun LibraryScreen(
             loader = posterLoader,
             apiKey = radarrConfig.apiKey,
             allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
+            activities = activities,
+            onDismissActivity = onDismissActivity,
             onDismiss = { selectedMovie = null },
             onToggleMonitored = { onToggleMovieMonitored(movie) },
             onSearch = { onSearchMovie(movie) },
@@ -1171,6 +1183,8 @@ private fun SeriesDetailsSheet(
     seasonEpisodes: Map<String, List<SeriesEpisode>>,
     episodeQueueMap: Map<Int, LiveQueueItem> = emptyMap(),
     loadingSeasonKey: String?,
+    activities: List<io.github.arrdock.core.model.BackgroundActivity> = emptyList(),
+    onDismissActivity: (Long) -> Unit = {},
     onDismiss: () -> Unit,
     onToggleMonitored: () -> Unit,
     onSearchMissing: () -> Unit,
@@ -1255,6 +1269,15 @@ private fun SeriesDetailsSheet(
                     QuickCommandChip("Rescan Files", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
                     QuickCommandChip("Rename", ObsidianTokens.Emerald, Modifier.weight(1f), onRename)
                     QuickCommandChip("RSS Sync", ObsidianTokens.Violet, Modifier.weight(1f), onRssSync)
+                }
+            }
+
+            if (activities.isNotEmpty()) {
+                item {
+                    io.github.arrdock.core.design.BackgroundActivityBanner(
+                        activities = activities,
+                        onDismiss = onDismissActivity
+                    )
                 }
             }
 
@@ -1477,6 +1500,8 @@ private fun MovieDetailsSheet(
     loader: PosterLoader,
     apiKey: String?,
     allowSelfSignedTls: Boolean,
+    activities: List<io.github.arrdock.core.model.BackgroundActivity> = emptyList(),
+    onDismissActivity: (Long) -> Unit = {},
     onDismiss: () -> Unit,
     onToggleMonitored: () -> Unit,
     onSearch: () -> Unit,
@@ -1550,6 +1575,13 @@ private fun MovieDetailsSheet(
                 QuickCommandChip("Rescan Files", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
                 QuickCommandChip("Rename", ObsidianTokens.Emerald, Modifier.weight(1f), onRename)
                 QuickCommandChip("RSS Sync", ObsidianTokens.Violet, Modifier.weight(1f), onRssSync)
+            }
+
+            if (activities.isNotEmpty()) {
+                io.github.arrdock.core.design.BackgroundActivityBanner(
+                    activities = activities,
+                    onDismiss = onDismissActivity
+                )
             }
 
             if (!movie.overview.isNullOrBlank()) {

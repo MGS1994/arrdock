@@ -67,6 +67,7 @@ import io.github.arrdock.core.model.JellyfinPulse
 import io.github.arrdock.core.model.JellyseerrRequest
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentItem
+import io.github.arrdock.core.model.prioritizeCockpitQueue
 import io.github.arrdock.data.aggregate.CockpitSnapshot
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -97,6 +98,7 @@ fun CockpitScreen(
     val haptics = LocalHapticFeedback.current
     val hasAnyConfigured = snapshot.health.values.any { it.configured }
     val onlineCount = snapshot.health.values.count { it.online }
+    val loadingCount = snapshot.health.values.count { it.configured && it.loading }
     val configuredCount = snapshot.health.values.count { it.configured }
     var showJellyfinSheet by remember { mutableStateOf(false) }
 
@@ -127,11 +129,20 @@ fun CockpitScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             StatusDot(
-                                color = if (onlineCount > 0) ObsidianTokens.Emerald else ObsidianTokens.TextMuted,
+                                color = when {
+                                    onlineCount > 0 -> ObsidianTokens.Emerald
+                                    loadingCount > 0 -> ObsidianTokens.Cyan
+                                    else -> ObsidianTokens.TextMuted
+                                },
                                 size = 6.dp
                             )
                             Text(
-                                text = if (configuredCount > 0) "$onlineCount/$configuredCount services online" else "Ready to connect",
+                                text = when {
+                                    configuredCount == 0 -> "Ready to connect"
+                                    loadingCount > 0 && onlineCount == 0 -> "Syncing $configuredCount services…"
+                                    loadingCount > 0 -> "$onlineCount/$configuredCount online • Syncing…"
+                                    else -> "$onlineCount/$configuredCount services online"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ObsidianTokens.TextMuted
                             )
@@ -314,9 +325,11 @@ fun CockpitScreen(
                             val h = snapshot.health[type]
                             val online = h?.online == true
                             val configured = h?.configured == true
+                            val loading = h?.loading == true
                             val dotColor = when {
                                 !configured -> ObsidianTokens.TextMuted
                                 online -> accent
+                                loading -> ObsidianTokens.Cyan.copy(alpha = 0.7f)
                                 else -> ObsidianTokens.Rose
                             }
                             Surface(
@@ -345,13 +358,14 @@ fun CockpitScreen(
                                     TabularText(
                                         text = when {
                                             !configured -> "Off"
+                                            loading -> "…"
                                             online && h?.latencyMs != null -> "${h.latencyMs}ms"
                                             online -> "OK"
                                             else -> "Err"
                                         },
                                         style = TextStyle(
                                             fontSize = 9.sp,
-                                            color = if (configured && !online) ObsidianTokens.Rose else ObsidianTokens.TextMuted
+                                            color = if (configured && !online && !loading) ObsidianTokens.Rose else ObsidianTokens.TextMuted
                                         )
                                     )
                                 }
@@ -791,8 +805,9 @@ fun CockpitScreen(
                 }
             }
 
-            // Live Queue Preview
+            // Live Queue Preview (always prioritizes actively downloading items over queued/waiting)
             item {
+                val activeDlCount = snapshot.torrents.count { it.isActivelyDownloading }
                 BentoCard(onClick = onOpenQueue) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -801,14 +816,20 @@ fun CockpitScreen(
                     ) {
                         Text("LIVE QUEUE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
                         TabularText(
-                            text = "${snapshot.torrents.size} total • Tap to manage",
-                            style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted)
+                            text = if (activeDlCount > 0) "$activeDlCount active • ${snapshot.torrents.size} total"
+                            else "${snapshot.torrents.size} total • Tap to manage",
+                            style = TextStyle(fontSize = 10.sp, color = if (activeDlCount > 0) ObsidianTokens.Cyan else ObsidianTokens.TextMuted)
                         )
                     }
                     Spacer(Modifier.height(10.dp))
-                    val preview = snapshot.torrents.take(4)
+                    val preview = prioritizeCockpitQueue(snapshot.torrents, 4)
                     if (preview.isEmpty()) {
-                        Text("No active torrents reported.", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextMuted)
+                        Text(
+                            text = if (snapshot.health[ServiceType.QBITTORRENT]?.loading == true) "Syncing qBittorrent queue…"
+                            else "No active torrents reported.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ObsidianTokens.TextMuted
+                        )
                     } else {
                         preview.forEachIndexed { idx, torrent ->
                             CompactTorrentRow(torrent = torrent, onTogglePause = { onToggleTorrentPause(torrent) })

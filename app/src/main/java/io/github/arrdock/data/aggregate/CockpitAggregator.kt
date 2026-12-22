@@ -53,7 +53,26 @@ class CockpitAggregator(
     private val jellyseerr: JellyseerrRepository,
     private val bazarr: BazarrRepository
 ) {
-    suspend fun refresh(): CockpitSnapshot = coroutineScope {
+    suspend fun refresh(): CockpitSnapshot {
+        var latest = CockpitSnapshot()
+        return refreshProgressive(latest) { latest = it }
+    }
+
+    suspend fun refreshProgressive(
+        initial: CockpitSnapshot,
+        onUpdate: (CockpitSnapshot) -> Unit
+    ): CockpitSnapshot = coroutineScope {
+        val lock = Any()
+        var current = initial
+
+        fun emit(transform: (CockpitSnapshot) -> CockpitSnapshot) {
+            val next = synchronized(lock) {
+                current = transform(current)
+                current
+            }
+            onUpdate(next)
+        }
+
         val sonarrCfg = credentialStore.getConfig(ServiceType.SONARR)
         val radarrCfg = credentialStore.getConfig(ServiceType.RADARR)
         val qbitCfg = credentialStore.getConfig(ServiceType.QBITTORRENT)
@@ -62,16 +81,24 @@ class CockpitAggregator(
         val jsCfg = credentialStore.getConfig(ServiceType.JELLYSEERR)
         val bzCfg = credentialStore.getConfig(ServiceType.BAZARR)
 
-        val sonarrHealthDef = async { sonarr.ping(sonarrCfg) }
-        val radarrHealthDef = async { radarr.ping(radarrCfg) }
-        val qbitHealthDef = async { qbittorrent.ping(qbitCfg) }
-        val jfHealthDef = async { jellyfin.ping(jfCfg) }
-        val prHealthDef = async { prowlarr.ping(prCfg) }
-        val prStatusDef = async { prowlarr.getHealth(prCfg) }
-        val jsHealthDef = async { jellyseerr.ping(jsCfg) }
-        val jsPendingDef = async { jellyseerr.getPendingRequests(jsCfg) }
-        val bzHealthDef = async { bazarr.ping(bzCfg) }
-        val bzStatusDef = async { bazarr.getStatus(bzCfg) }
+        fun updateHealth(type: ServiceType, h: ServiceHealth) {
+            emit { snap ->
+                snap.copy(health = snap.health.toMutableMap().apply { put(type, h.copy(loading = false)) })
+            }
+        }
+
+        val sonarrHealthDef = async { sonarr.ping(sonarrCfg).also { updateHealth(ServiceType.SONARR, it) } }
+        val radarrHealthDef = async { radarr.ping(radarrCfg).also { updateHealth(ServiceType.RADARR, it) } }
+        val qbitHealthDef = async { qbittorrent.ping(qbitCfg).also { updateHealth(ServiceType.QBITTORRENT, it) } }
+        val jfHealthDef = async { jellyfin.ping(jfCfg).also { updateHealth(ServiceType.JELLYFIN, it) } }
+        val prHealthDef = async { prowlarr.ping(prCfg).also { updateHealth(ServiceType.PROWLARR, it) } }
+        val jsHealthDef = async { jellyseerr.ping(jsCfg).also { updateHealth(ServiceType.JELLYSEERR, it) } }
+        val bzHealthDef = async { bazarr.ping(bzCfg).also { updateHealth(ServiceType.BAZARR, it) } }
+
+        val prStatusDef = async { prowlarr.getHealth(prCfg).also { v -> emit { it.copy(prowlarrHealth = v) } } }
+        val jsPendingDef = async { jellyseerr.getPendingRequests(jsCfg).also { v -> emit { it.copy(pendingRequests = v) } } }
+        val bzStatusDef = async { bazarr.getStatus(bzCfg).also { v -> emit { it.copy(bazarrStatus = v) } } }
+        val jfPulseDef = async { jellyfin.getPulse(jfCfg).also { v -> emit { it.copy(jellyfinPulse = v) } } }
 
         val sonarrDisksDef = async { sonarr.getDiskSpace(sonarrCfg) }
         val radarrDisksDef = async { radarr.getDiskSpace(radarrCfg) }
@@ -91,11 +118,18 @@ class CockpitAggregator(
         val sonarrHistoryDef = async { sonarr.getRecentHistory(sonarrCfg, 4) }
         val radarrHistoryDef = async { radarr.getRecentHistory(radarrCfg, 4) }
 
-        val torrentsDef = async { qbittorrent.getTorrents(qbitCfg) }
-        val jfPulseDef = async { jellyfin.getPulse(jfCfg) }
+        // Stream qBittorrent torrents & transfer summary immediately when available
+        val qbitJob = async {
+            val torrents = qbittorrent.getTorrents(qbitCfg)
+            if (torrents.isNotEmpty() || !qbitCfg.isConfigured) {
+                emit { it.copy(torrents = torrents) }
+            }
+            val transfer = qbittorrent.getTransferSummary(qbitCfg, torrents)
+            emit { it.copy(torrents = torrents, transfer = transfer) }
+            torrents to transfer
+        }
 
-        val torrents = torrentsDef.await()
-        val transfer = qbittorrent.getTransferSummary(qbitCfg, torrents)
+        val (torrents, transfer) = qbitJob.await()
 
         // Deduplicate identical mount paths reported by both Sonarr and Radarr
         val disks = (sonarrDisksDef.await() + radarrDisksDef.await())
@@ -103,19 +137,19 @@ class CockpitAggregator(
             .sortedBy { it.freeFraction }
 
         val healthMap = mapOf(
-            ServiceType.SONARR to sonarrHealthDef.await(),
-            ServiceType.RADARR to radarrHealthDef.await(),
-            ServiceType.QBITTORRENT to qbitHealthDef.await(),
-            ServiceType.JELLYFIN to jfHealthDef.await(),
-            ServiceType.PROWLARR to prHealthDef.await(),
-            ServiceType.JELLYSEERR to jsHealthDef.await(),
-            ServiceType.BAZARR to bzHealthDef.await()
+            ServiceType.SONARR to sonarrHealthDef.await().copy(loading = false),
+            ServiceType.RADARR to radarrHealthDef.await().copy(loading = false),
+            ServiceType.QBITTORRENT to qbitHealthDef.await().copy(loading = false),
+            ServiceType.JELLYFIN to jfHealthDef.await().copy(loading = false),
+            ServiceType.PROWLARR to prHealthDef.await().copy(loading = false),
+            ServiceType.JELLYSEERR to jsHealthDef.await().copy(loading = false),
+            ServiceType.BAZARR to bzHealthDef.await().copy(loading = false)
         )
 
         val checks = (sonarrChecksDef.await() + radarrChecksDef.await() + prChecksDef.await())
             .sortedBy { if (it.type.equals("error", ignoreCase = true)) 0 else 1 }
 
-        CockpitSnapshot(
+        val finalSnap = CockpitSnapshot(
             health = healthMap,
             disks = disks,
             torrents = torrents,
@@ -135,5 +169,7 @@ class CockpitAggregator(
             bazarrStatus = bzStatusDef.await(),
             lastUpdatedMs = System.currentTimeMillis()
         )
+        onUpdate(finalSnap)
+        finalSnap
     }
 }
