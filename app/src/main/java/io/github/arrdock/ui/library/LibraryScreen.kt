@@ -77,6 +77,7 @@ import io.github.arrdock.core.design.StatusDot
 import io.github.arrdock.core.design.TabularText
 import io.github.arrdock.core.media.PosterImage
 import io.github.arrdock.core.media.PosterLoader
+import io.github.arrdock.core.model.ArrTag
 import io.github.arrdock.core.model.EpisodeState
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.LibraryMovie
@@ -129,6 +130,10 @@ fun LibraryScreen(
     radarrConfig: ServiceConfig,
     seriesList: List<LibrarySeries>,
     moviesList: List<LibraryMovie>,
+    sonarrTags: List<ArrTag> = emptyList(),
+    radarrTags: List<ArrTag> = emptyList(),
+    onBulkEditSeries: (Set<Int>, Boolean?) -> Unit = { _, _ -> },
+    onBulkEditMovies: (Set<Int>, Boolean?) -> Unit = { _, _ -> },
     liveQueue: List<LiveQueueItem> = emptyList(),
     wantedMissing: List<WantedItem> = emptyList(),
     wantedCutoff: List<WantedItem> = emptyList(),
@@ -200,6 +205,11 @@ fun LibraryScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var seriesFilter by remember { mutableStateOf(SeriesFilter.ALL) }
     var movieFilter by remember { mutableStateOf(MovieFilter.ALL) }
+    var selectedSeriesTagId by remember { mutableStateOf<Int?>(null) }
+    var selectedMovieTagId by remember { mutableStateOf<Int?>(null) }
+    var bulkMode by remember { mutableStateOf(false) }
+    var selectedSeriesIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var selectedMovieIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var sort by remember { mutableStateOf(LibrarySort.TITLE) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
 
@@ -245,7 +255,30 @@ fun LibraryScreen(
             ) {
                 Text("Library", style = MaterialTheme.typography.headlineSmall)
                 if (tab == LibraryTab.SERIES || tab == LibraryTab.MOVIES) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Surface(
+                            onClick = {
+                                bulkMode = !bulkMode
+                                if (!bulkMode) {
+                                    selectedSeriesIds = emptySet()
+                                    selectedMovieIds = emptySet()
+                                }
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (bulkMode) ObsidianTokens.VioletDim else ObsidianTokens.CardSurfaceSolid,
+                            border = BorderStroke(
+                                1.dp,
+                                if (bulkMode) ObsidianTokens.Violet.copy(alpha = 0.45f) else ObsidianTokens.CardBorder
+                            )
+                        ) {
+                            Text(
+                                text = if (bulkMode) "Done" else "Bulk",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (bulkMode) ObsidianTokens.Violet else ObsidianTokens.TextSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            )
+                        }
                         IconButton(onClick = onToggleGridView, modifier = Modifier.size(36.dp)) {
                             Icon(
                                 imageVector = if (isGridView) Icons.Rounded.ViewAgenda else Icons.Rounded.GridView,
@@ -371,7 +404,7 @@ fun LibraryScreen(
             }
 
             LibraryTab.SERIES -> {
-                val filtered = remember(seriesList, seriesFilter, sort, query) {
+                val filtered = remember(seriesList, seriesFilter, selectedSeriesTagId, sort, query) {
                     val base = when (seriesFilter) {
                         SeriesFilter.ALL -> seriesList
                         SeriesFilter.CONTINUING -> seriesList.filter { it.status.equals("continuing", ignoreCase = true) }
@@ -379,24 +412,25 @@ fun LibraryScreen(
                         SeriesFilter.MISSING -> seriesList.filter { it.hasMissing }
                         SeriesFilter.UNMONITORED -> seriesList.filter { !it.monitored }
                     }
-                    val searched = if (query.isBlank()) base else base.filter { it.title.contains(query.trim(), ignoreCase = true) }
+                    val tagged = selectedSeriesTagId?.let { tid -> base.filter { tid in it.tags } } ?: base
+                    val searched = if (query.isBlank()) tagged else tagged.filter { it.title.contains(query.trim(), ignoreCase = true) }
                     when (sort) {
                         LibrarySort.TITLE -> searched.sortedBy { it.title.lowercase() }
                         LibrarySort.SIZE -> searched.sortedByDescending { it.sizeOnDisk }
                         LibrarySort.COMPLETION -> searched.sortedBy { it.completionFraction }
                     }
                 }
+                val selectedTagLabel = selectedSeriesTagId?.let { tid -> sonarrTags.firstOrNull { it.id == tid }?.label }
 
                 LibraryControlsBar(
                     query = query,
                     onQueryChange = { query = it },
                     placeholder = "Search series…",
-                    activeFilterLabel = if (seriesFilter != SeriesFilter.ALL || sort != LibrarySort.TITLE) {
-                        listOfNotNull(
-                            seriesFilter.takeIf { it != SeriesFilter.ALL }?.label,
-                            sort.takeIf { it != LibrarySort.TITLE }?.label
-                        ).joinToString(" • ")
-                    } else null,
+                    activeFilterLabel = listOfNotNull(
+                        seriesFilter.takeIf { it != SeriesFilter.ALL }?.label,
+                        selectedTagLabel?.let { "#$it" },
+                        sort.takeIf { it != LibrarySort.TITLE }?.label
+                    ).joinToString(" • ").ifBlank { null },
                     showFilters = showFilters,
                     onToggleFilters = { showFilters = !showFilters },
                     sort = sort,
@@ -415,8 +449,67 @@ fun LibraryScreen(
                                 )
                             )
                         }
-                    }
+                    },
+                    extraFilterContent = if (sonarrTags.isNotEmpty()) {
+                        {
+                            items(sonarrTags, key = { it.id }) { tag ->
+                                val selected = selectedSeriesTagId == tag.id
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedSeriesTagId = if (selected) null else tag.id },
+                                    label = { Text("#${tag.label}", fontSize = 10.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ObsidianTokens.VioletDim,
+                                        selectedLabelColor = ObsidianTokens.Violet,
+                                        containerColor = ObsidianTokens.Surface,
+                                        labelColor = ObsidianTokens.TextMuted
+                                    )
+                                )
+                            }
+                        }
+                    } else null
                 )
+
+                if (bulkMode && selectedSeriesIds.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedSeriesIds.size} selected",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ObsidianTokens.Violet
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Surface(
+                            onClick = {
+                                onBulkEditSeries(selectedSeriesIds, true)
+                                selectedSeriesIds = emptySet()
+                                bulkMode = false
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianTokens.EmeraldDim,
+                            border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.4f))
+                        ) {
+                            Text("Monitor", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
+                        Surface(
+                            onClick = {
+                                onBulkEditSeries(selectedSeriesIds, false)
+                                selectedSeriesIds = emptySet()
+                                bulkMode = false
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianTokens.AmberDim,
+                            border = BorderStroke(1.dp, ObsidianTokens.Amber.copy(alpha = 0.4f))
+                        ) {
+                            Text("Unmonitor", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Amber, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
+                    }
+                }
 
                 PullToRefreshBox(
                     isRefreshing = isLoadingLibrary,
@@ -440,17 +533,30 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filtered, key = { it.id }) { series ->
-                                PosterGridTile(
-                                    loader = posterLoader,
-                                    url = series.posterUrl,
-                                    fallbackUrl = series.fallbackPosterUrl,
-                                    title = series.title,
-                                    apiKey = sonarrConfig.apiKey,
-                                    allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
-                                    badge = "${series.episodeFileCount}/${series.totalEpisodeCount}",
-                                    accentColor = if (series.hasMissing) ObsidianTokens.Amber else ObsidianTokens.Cyan,
-                                    onClick = { selectedSeries = series }
-                                )
+                                val isSelected = series.id in selectedSeriesIds
+                                Box(
+                                    modifier = if (isSelected) {
+                                        Modifier.background(ObsidianTokens.Violet.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                    } else Modifier
+                                ) {
+                                    PosterGridTile(
+                                        loader = posterLoader,
+                                        url = series.posterUrl,
+                                        fallbackUrl = series.fallbackPosterUrl,
+                                        title = series.title,
+                                        apiKey = sonarrConfig.apiKey,
+                                        allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
+                                        badge = if (isSelected) "Selected" else "${series.episodeFileCount}/${series.totalEpisodeCount}",
+                                        accentColor = if (isSelected) ObsidianTokens.Violet else if (series.hasMissing) ObsidianTokens.Amber else ObsidianTokens.Cyan,
+                                        onClick = {
+                                            if (bulkMode) {
+                                                selectedSeriesIds = if (isSelected) selectedSeriesIds - series.id else selectedSeriesIds + series.id
+                                            } else {
+                                                selectedSeries = series
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -464,14 +570,33 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filtered, key = { it.id }) { series ->
-                                SeriesBentoRow(
-                                    series = series,
-                                    loader = posterLoader,
-                                    apiKey = sonarrConfig.apiKey,
-                                    allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
-                                    onToggleMonitored = { onToggleSeriesMonitored(series) },
-                                    onClick = { selectedSeries = series }
-                                )
+                                val isSelected = series.id in selectedSeriesIds
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (bulkMode) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { checked ->
+                                                selectedSeriesIds = if (checked) selectedSeriesIds + series.id else selectedSeriesIds - series.id
+                                            }
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        SeriesBentoRow(
+                                            series = series,
+                                            loader = posterLoader,
+                                            apiKey = sonarrConfig.apiKey,
+                                            allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
+                                            onToggleMonitored = { onToggleSeriesMonitored(series) },
+                                            onClick = {
+                                                if (bulkMode) {
+                                                    selectedSeriesIds = if (isSelected) selectedSeriesIds - series.id else selectedSeriesIds + series.id
+                                                } else {
+                                                    selectedSeries = series
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -479,31 +604,32 @@ fun LibraryScreen(
             }
 
             LibraryTab.MOVIES -> {
-                val filtered = remember(moviesList, movieFilter, sort, query) {
+                val filtered = remember(moviesList, movieFilter, selectedMovieTagId, sort, query) {
                     val base = when (movieFilter) {
                         MovieFilter.ALL -> moviesList
                         MovieFilter.AVAILABLE -> moviesList.filter { it.hasFile }
                         MovieFilter.MISSING -> moviesList.filter { it.monitored && !it.hasFile }
                         MovieFilter.UNMONITORED -> moviesList.filter { !it.monitored }
                     }
-                    val searched = if (query.isBlank()) base else base.filter { it.title.contains(query.trim(), ignoreCase = true) }
+                    val tagged = selectedMovieTagId?.let { tid -> base.filter { tid in it.tags } } ?: base
+                    val searched = if (query.isBlank()) tagged else tagged.filter { it.title.contains(query.trim(), ignoreCase = true) }
                     when (sort) {
                         LibrarySort.TITLE -> searched.sortedBy { it.title.lowercase() }
                         LibrarySort.SIZE -> searched.sortedByDescending { it.sizeOnDisk }
                         LibrarySort.COMPLETION -> searched.sortedBy { if (it.hasFile) 1f else 0f }
                     }
                 }
+                val selectedTagLabel = selectedMovieTagId?.let { tid -> radarrTags.firstOrNull { it.id == tid }?.label }
 
                 LibraryControlsBar(
                     query = query,
                     onQueryChange = { query = it },
                     placeholder = "Search movies…",
-                    activeFilterLabel = if (movieFilter != MovieFilter.ALL || sort != LibrarySort.TITLE) {
-                        listOfNotNull(
-                            movieFilter.takeIf { it != MovieFilter.ALL }?.label,
-                            sort.takeIf { it != LibrarySort.TITLE }?.label
-                        ).joinToString(" • ")
-                    } else null,
+                    activeFilterLabel = listOfNotNull(
+                        movieFilter.takeIf { it != MovieFilter.ALL }?.label,
+                        selectedTagLabel?.let { "#$it" },
+                        sort.takeIf { it != LibrarySort.TITLE }?.label
+                    ).joinToString(" • ").ifBlank { null },
                     showFilters = showFilters,
                     onToggleFilters = { showFilters = !showFilters },
                     sort = sort,
@@ -522,8 +648,67 @@ fun LibraryScreen(
                                 )
                             )
                         }
-                    }
+                    },
+                    extraFilterContent = if (radarrTags.isNotEmpty()) {
+                        {
+                            items(radarrTags, key = { it.id }) { tag ->
+                                val selected = selectedMovieTagId == tag.id
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { selectedMovieTagId = if (selected) null else tag.id },
+                                    label = { Text("#${tag.label}", fontSize = 10.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = ObsidianTokens.VioletDim,
+                                        selectedLabelColor = ObsidianTokens.Violet,
+                                        containerColor = ObsidianTokens.Surface,
+                                        labelColor = ObsidianTokens.TextMuted
+                                    )
+                                )
+                            }
+                        }
+                    } else null
                 )
+
+                if (bulkMode && selectedMovieIds.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${selectedMovieIds.size} selected",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ObsidianTokens.Violet
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Surface(
+                            onClick = {
+                                onBulkEditMovies(selectedMovieIds, true)
+                                selectedMovieIds = emptySet()
+                                bulkMode = false
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianTokens.EmeraldDim,
+                            border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.4f))
+                        ) {
+                            Text("Monitor", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
+                        Surface(
+                            onClick = {
+                                onBulkEditMovies(selectedMovieIds, false)
+                                selectedMovieIds = emptySet()
+                                bulkMode = false
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianTokens.AmberDim,
+                            border = BorderStroke(1.dp, ObsidianTokens.Amber.copy(alpha = 0.4f))
+                        ) {
+                            Text("Unmonitor", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Amber, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                        }
+                    }
+                }
 
                 PullToRefreshBox(
                     isRefreshing = isLoadingLibrary,
@@ -548,25 +733,40 @@ fun LibraryScreen(
                         ) {
                             items(filtered, key = { it.id }) { movie ->
                                 val qItem = movieQueueMap[movie.id]
-                                PosterGridTile(
-                                    loader = posterLoader,
-                                    url = movie.posterUrl,
-                                    fallbackUrl = movie.fallbackPosterUrl,
-                                    title = movie.title,
-                                    apiKey = radarrConfig.apiKey,
-                                    allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
-                                    badge = when {
-                                        movie.hasFile -> Formatters.bytes(movie.sizeOnDisk)
-                                        qItem != null -> qItem.displayLabel
-                                        else -> "Missing"
-                                    },
-                                    accentColor = when {
-                                        movie.hasFile -> ObsidianTokens.Emerald
-                                        qItem != null -> ObsidianTokens.Cyan
-                                        else -> ObsidianTokens.Amber
-                                    },
-                                    onClick = { selectedMovie = movie }
-                                )
+                                val isSelected = movie.id in selectedMovieIds
+                                Box(
+                                    modifier = if (isSelected) {
+                                        Modifier.background(ObsidianTokens.Violet.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                                    } else Modifier
+                                ) {
+                                    PosterGridTile(
+                                        loader = posterLoader,
+                                        url = movie.posterUrl,
+                                        fallbackUrl = movie.fallbackPosterUrl,
+                                        title = movie.title,
+                                        apiKey = radarrConfig.apiKey,
+                                        allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
+                                        badge = when {
+                                            isSelected -> "Selected"
+                                            movie.hasFile -> Formatters.bytes(movie.sizeOnDisk)
+                                            qItem != null -> qItem.displayLabel
+                                            else -> "Missing"
+                                        },
+                                        accentColor = when {
+                                            isSelected -> ObsidianTokens.Violet
+                                            movie.hasFile -> ObsidianTokens.Emerald
+                                            qItem != null -> ObsidianTokens.Cyan
+                                            else -> ObsidianTokens.Amber
+                                        },
+                                        onClick = {
+                                            if (bulkMode) {
+                                                selectedMovieIds = if (isSelected) selectedMovieIds - movie.id else selectedMovieIds + movie.id
+                                            } else {
+                                                selectedMovie = movie
+                                            }
+                                        }
+                                    )
+                                }
                             }
                         }
                     } else {
@@ -580,15 +780,34 @@ fun LibraryScreen(
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(filtered, key = { it.id }) { movie ->
-                                MovieBentoRow(
-                                    movie = movie,
-                                    queueItem = movieQueueMap[movie.id],
-                                    loader = posterLoader,
-                                    apiKey = radarrConfig.apiKey,
-                                    allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
-                                    onToggleMonitored = { onToggleMovieMonitored(movie) },
-                                    onClick = { selectedMovie = movie }
-                                )
+                                val isSelected = movie.id in selectedMovieIds
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (bulkMode) {
+                                        Checkbox(
+                                            checked = isSelected,
+                                            onCheckedChange = { checked ->
+                                                selectedMovieIds = if (checked) selectedMovieIds + movie.id else selectedMovieIds - movie.id
+                                            }
+                                        )
+                                    }
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        MovieBentoRow(
+                                            movie = movie,
+                                            queueItem = movieQueueMap[movie.id],
+                                            loader = posterLoader,
+                                            apiKey = radarrConfig.apiKey,
+                                            allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
+                                            onToggleMonitored = { onToggleMovieMonitored(movie) },
+                                            onClick = {
+                                                if (bulkMode) {
+                                                    selectedMovieIds = if (isSelected) selectedMovieIds - movie.id else selectedMovieIds + movie.id
+                                                } else {
+                                                    selectedMovie = movie
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -666,6 +885,8 @@ fun LibraryScreen(
         ManualImportSheet(
             candidates = manualImports,
             isLoading = isLoadingManualImports,
+            seriesList = seriesList,
+            moviesList = moviesList,
             defaultSonarrFolder = seriesList.firstOrNull()?.rootFolderPath.orEmpty(),
             defaultRadarrFolder = moviesList.firstOrNull()?.rootFolderPath.orEmpty(),
             onScan = onScanManualImports,
@@ -688,7 +909,8 @@ private fun LibraryControlsBar(
     onToggleFilters: () -> Unit,
     sort: LibrarySort,
     onSortChange: (LibrarySort) -> Unit,
-    filterContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit
+    filterContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
+    extraFilterContent: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null
 ) {
     Column(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding, vertical = 2.dp)) {
         Row(
@@ -798,6 +1020,9 @@ private fun LibraryControlsBar(
                         )
                     )
                 }
+            }
+            if (extraFilterContent != null) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), content = extraFilterContent)
             }
         }
         Spacer(Modifier.height(6.dp))

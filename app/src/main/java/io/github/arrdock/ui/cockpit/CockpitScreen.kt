@@ -399,263 +399,88 @@ fun CockpitScreen(
                 }
             }
 
-            // Balanced 2-column Bento row: Jellyfin Pulse + Storage Overview
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
-                ) {
-                    // Jellyfin Pulse Tile
-                    BentoCard(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        accentGlow = ObsidianTokens.Violet,
-                        onClick = { showJellyfinSheet = true }
-                    ) {
-                        Text("JELLYFIN", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Violet)
-                        Spacer(Modifier.height(6.dp))
-                        TabularText(
-                            text = "${snapshot.jellyfinPulse.activeStreams}",
-                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
-                        )
-                        Text(
-                            text = if (snapshot.jellyfinPulse.activeStreams == 1) "active stream" else "active streams",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ObsidianTokens.TextSecondary
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Spacer(Modifier.height(6.dp))
-                        TabularText(
-                            text = "${snapshot.jellyfinPulse.movieCount} movies • ${snapshot.jellyfinPulse.seriesCount} shows",
-                            style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted),
-                            maxLines = 1
-                        )
-                    }
+            visibleCards.filterNot { it == CockpitCardId.HERO }.forEach { cardId ->
+                when (cardId) {
+                    CockpitCardId.HERO -> Unit
 
-                    // Primary Disk Tile
-                    val worstDisk = snapshot.disks.minByOrNull { it.freeFraction }
-                    val diskAccent = when (worstDisk?.warningLevel) {
-                        DiskWarningLevel.CRITICAL -> ObsidianTokens.Rose
-                        DiskWarningLevel.LOW -> ObsidianTokens.Amber
-                        else -> ObsidianTokens.Emerald
-                    }
-                    BentoCard(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        accentGlow = if (worstDisk != null) diskAccent else null
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Storage, contentDescription = null, tint = diskAccent, modifier = Modifier.size(13.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("STORAGE", style = MaterialTheme.typography.labelSmall, color = diskAccent)
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        if (worstDisk == null) {
-                            Text(
-                                text = "No drives reported",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = ObsidianTokens.TextMuted
-                            )
-                        } else {
-                            TabularText(
-                                text = "${(worstDisk.freeFraction * 100).toInt()}%",
-                                style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
-                            )
-                            Text(
-                                text = "${Formatters.bytes(worstDisk.freeBytes)} free",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = diskAccent
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Spacer(Modifier.height(6.dp))
-                            BentoProgressBar(progress = worstDisk.usedFraction, color = diskAccent, height = 5.dp)
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "${worstDisk.label} (${snapshot.disks.size} mounts)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ObsidianTokens.TextMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-
-            // System Health Checks Banner (Sonarr / Radarr / Prowlarr /api/health)
-            if (snapshot.healthChecks.isNotEmpty()) {
-                item {
-                    val hasError = snapshot.healthChecks.any { it.type.equals("error", ignoreCase = true) }
-                    val accent = if (hasError) ObsidianTokens.Rose else ObsidianTokens.Amber
-                    BentoCard(
-                        accentGlow = accent,
-                        borderColor = accent.copy(alpha = 0.4f)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Warning, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "System Health (${snapshot.healthChecks.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = accent
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        snapshot.healthChecks.take(4).forEachIndexed { idx, check ->
-                            val checkColor = if (check.type.equals("error", ignoreCase = true)) ObsidianTokens.Rose else ObsidianTokens.Amber
+                    CockpitCardId.JELLYFIN_STORAGE -> {
+                        // Balanced 2-column Bento row: Jellyfin Pulse + Storage Overview
+                        item(key = "card_jf_storage") {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Top
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
                             ) {
-                                StatusDot(color = checkColor, size = 6.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${check.source.label} • ${check.type.replaceFirstChar { it.uppercase() }}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = checkColor
+                                // Jellyfin Pulse Tile
+                                BentoCard(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    accentGlow = ObsidianTokens.Violet,
+                                    onClick = { showJellyfinSheet = true }
+                                ) {
+                                    Text("JELLYFIN", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Violet)
+                                    Spacer(Modifier.height(6.dp))
+                                    TabularText(
+                                        text = "${snapshot.jellyfinPulse.activeStreams}",
+                                        style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
                                     )
                                     Text(
-                                        text = check.message,
+                                        text = if (snapshot.jellyfinPulse.activeStreams == 1) "active stream" else "active streams",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = ObsidianTokens.TextPrimary,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = ObsidianTokens.TextSecondary
+                                    )
+                                    Spacer(Modifier.weight(1f))
+                                    Spacer(Modifier.height(6.dp))
+                                    TabularText(
+                                        text = "${snapshot.jellyfinPulse.movieCount} movies • ${snapshot.jellyfinPulse.seriesCount} shows",
+                                        style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted),
+                                        maxLines = 1
                                     )
                                 }
-                            }
-                            if (idx < snapshot.healthChecks.lastIndex && idx < 3) Spacer(Modifier.height(6.dp))
-                        }
-                    }
-                }
-            }
 
-            // Queue Warnings (with 1-tap Remove & Blocklist)
-            if (snapshot.queueWarnings.isNotEmpty()) {
-                item {
-                    BentoCard(
-                        accentGlow = ObsidianTokens.Amber,
-                        borderColor = ObsidianTokens.Amber.copy(alpha = 0.45f)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.Warning, contentDescription = null, tint = ObsidianTokens.Amber, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Queue Warnings (${snapshot.queueWarnings.size})",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = ObsidianTokens.Amber
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        snapshot.queueWarnings.take(4).forEach { warn ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${warn.source.label}: ${warn.title}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ObsidianTokens.TextPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (!warn.message.isNullOrBlank()) {
-                                        Text(
-                                            text = warn.message,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianTokens.TextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
+                                // Primary Disk Tile
+                                val worstDisk = snapshot.disks.minByOrNull { it.freeFraction }
+                                val diskAccent = when (worstDisk?.warningLevel) {
+                                    DiskWarningLevel.CRITICAL -> ObsidianTokens.Rose
+                                    DiskWarningLevel.LOW -> ObsidianTokens.Amber
+                                    else -> ObsidianTokens.Emerald
                                 }
-                                Row {
-                                    IconButton(
-                                        onClick = { onImportQueueWarning(warn.source) },
-                                        modifier = Modifier.size(32.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = "Retry Import", tint = ObsidianTokens.Cyan, modifier = Modifier.size(16.dp))
+                                BentoCard(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    accentGlow = if (worstDisk != null) diskAccent else null
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Storage, contentDescription = null, tint = diskAccent, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("STORAGE", style = MaterialTheme.typography.labelSmall, color = diskAccent)
                                     }
-                                    if (warn.id > 0) {
-                                        IconButton(
-                                            onClick = { onRemoveQueueWarning(warn) },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Delete, contentDescription = "Remove & Blocklist", tint = ObsidianTokens.Rose, modifier = Modifier.size(16.dp))
-                                        }
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(4.dp))
-                        }
-                    }
-                }
-            }
-
-            // Upcoming 7-Day Calendar (tap Month to open grid & .ics export)
-            if (CockpitCardId.CALENDAR !in hiddenCards && snapshot.calendar.isNotEmpty()) {
-                item {
-                    BentoCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ObsidianTokens.Cyan, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("UPCOMING (7 DAYS)", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
-                            }
-                            Surface(
-                                onClick = {
-                                    onLoadMonthCalendar()
-                                    showMonthCalendar = true
-                                },
-                                shape = RoundedCornerShape(8.dp),
-                                color = ObsidianTokens.CyanDim,
-                                border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
-                            ) {
-                                Text(
-                                    text = "Month / .ics",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ObsidianTokens.Cyan,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        snapshot.calendar.forEachIndexed { idx, entry ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    StatusDot(
-                                        color = when {
-                                            entry.hasFile -> ObsidianTokens.Emerald
-                                            entry.source == ServiceType.SONARR -> ObsidianTokens.Cyan
-                                            else -> ObsidianTokens.Violet
-                                        },
-                                        size = 6.dp
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Spacer(Modifier.height(6.dp))
+                                    if (worstDisk == null) {
                                         Text(
-                                            text = entry.title,
+                                            text = "No drives reported",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = ObsidianTokens.TextPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = ObsidianTokens.TextMuted
+                                        )
+                                    } else {
+                                        TabularText(
+                                            text = "${(worstDisk.freeFraction * 100).toInt()}%",
+                                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
                                         )
                                         Text(
-                                            text = entry.subtitle,
+                                            text = "${Formatters.bytes(worstDisk.freeBytes)} free",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = diskAccent
+                                        )
+                                        Spacer(Modifier.weight(1f))
+                                        Spacer(Modifier.height(6.dp))
+                                        BentoProgressBar(progress = worstDisk.usedFraction, color = diskAccent, height = 5.dp)
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "${worstDisk.label} (${snapshot.disks.size} mounts)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ObsidianTokens.TextMuted,
                                             maxLines = 1,
@@ -663,210 +488,401 @@ fun CockpitScreen(
                                         )
                                     }
                                 }
-                                Spacer(Modifier.width(8.dp))
-                                TabularText(
-                                    text = entry.date,
-                                    style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary)
-                                )
                             }
-                            if (idx < snapshot.calendar.lastIndex) Spacer(Modifier.height(6.dp))
                         }
                     }
-                }
-            }
 
-            // Optional Prowlarr Indexer Health Card
-            if (snapshot.health[ServiceType.PROWLARR]?.configured == true) {
-                item {
-                    val pr = snapshot.prowlarrHealth
-                    val accent = if (pr.failingNames.isEmpty()) ObsidianTokens.Emerald else ObsidianTokens.Amber
-                    BentoCard(accentGlow = if (pr.failingNames.isNotEmpty()) accent else null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("PROWLARR INDEXERS", style = MaterialTheme.typography.labelSmall, color = accent)
-                                Spacer(Modifier.height(4.dp))
-                                TabularText(
-                                    text = "${pr.healthyIndexers}/${pr.totalIndexers} healthy" +
-                                        if (pr.failingNames.isNotEmpty()) " • ${pr.failingNames.size} failing" else "",
-                                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.TextPrimary)
-                                )
-                                if (pr.failingNames.isNotEmpty()) {
+                    CockpitCardId.HEALTH_CHECKS -> {
+                        if (snapshot.healthChecks.isNotEmpty()) {
+                            item(key = "card_health_checks") {
+                                val hasError = snapshot.healthChecks.any { it.type.equals("error", ignoreCase = true) }
+                                val accent = if (hasError) ObsidianTokens.Rose else ObsidianTokens.Amber
+                                BentoCard(
+                                    accentGlow = accent,
+                                    borderColor = accent.copy(alpha = 0.4f)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "System Health (${snapshot.healthChecks.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = accent
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    snapshot.healthChecks.take(4).forEachIndexed { idx, check ->
+                                        val checkColor = if (check.type.equals("error", ignoreCase = true)) ObsidianTokens.Rose else ObsidianTokens.Amber
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            StatusDot(color = checkColor, size = 6.dp)
+                                            Spacer(Modifier.width(8.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${check.source.label} • ${check.type.replaceFirstChar { it.uppercase() }}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = checkColor
+                                                )
+                                                Text(
+                                                    text = check.message,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = ObsidianTokens.TextPrimary,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (idx < snapshot.healthChecks.lastIndex && idx < 3) Spacer(Modifier.height(6.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.QUEUE_WARNINGS -> {
+                        if (snapshot.queueWarnings.isNotEmpty()) {
+                            item(key = "card_queue_warnings") {
+                                BentoCard(
+                                    accentGlow = ObsidianTokens.Amber,
+                                    borderColor = ObsidianTokens.Amber.copy(alpha = 0.45f)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(Icons.Rounded.Warning, contentDescription = null, tint = ObsidianTokens.Amber, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Queue Warnings (${snapshot.queueWarnings.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = ObsidianTokens.Amber
+                                        )
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    snapshot.queueWarnings.take(4).forEach { warn ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "${warn.source.label}: ${warn.title}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = ObsidianTokens.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (!warn.message.isNullOrBlank()) {
+                                                    Text(
+                                                        text = warn.message,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ObsidianTokens.TextSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Row {
+                                                IconButton(
+                                                    onClick = { onImportQueueWarning(warn.source) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.Refresh, contentDescription = "Retry Import", tint = ObsidianTokens.Cyan, modifier = Modifier.size(16.dp))
+                                                }
+                                                if (warn.id > 0) {
+                                                    IconButton(
+                                                        onClick = { onRemoveQueueWarning(warn) },
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.Delete, contentDescription = "Remove & Blocklist", tint = ObsidianTokens.Rose, modifier = Modifier.size(16.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.CALENDAR -> {
+                        if (snapshot.calendar.isNotEmpty()) {
+                            item(key = "card_calendar") {
+                                BentoCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ObsidianTokens.Cyan, modifier = Modifier.size(15.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("UPCOMING (7 DAYS)", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                onLoadMonthCalendar()
+                                                showMonthCalendar = true
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = ObsidianTokens.CyanDim,
+                                            border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = "Month / .ics",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = ObsidianTokens.Cyan,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    snapshot.calendar.forEachIndexed { idx, entry ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                                StatusDot(
+                                                    color = when {
+                                                        entry.hasFile -> ObsidianTokens.Emerald
+                                                        entry.source == ServiceType.SONARR -> ObsidianTokens.Cyan
+                                                        else -> ObsidianTokens.Violet
+                                                    },
+                                                    size = 6.dp
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = entry.title,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = ObsidianTokens.TextPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = entry.subtitle,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ObsidianTokens.TextMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            TabularText(
+                                                text = entry.date,
+                                                style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary)
+                                            )
+                                        }
+                                        if (idx < snapshot.calendar.lastIndex) Spacer(Modifier.height(6.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.PROWLARR -> {
+                        if (snapshot.health[ServiceType.PROWLARR]?.configured == true) {
+                            item(key = "card_prowlarr") {
+                                val pr = snapshot.prowlarrHealth
+                                val accent = if (pr.failingNames.isEmpty()) ObsidianTokens.Emerald else ObsidianTokens.Amber
+                                BentoCard(accentGlow = if (pr.failingNames.isNotEmpty()) accent else null) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("PROWLARR INDEXERS", style = MaterialTheme.typography.labelSmall, color = accent)
+                                            Spacer(Modifier.height(4.dp))
+                                            TabularText(
+                                                text = "${pr.healthyIndexers}/${pr.totalIndexers} healthy" +
+                                                    if (pr.failingNames.isNotEmpty()) " • ${pr.failingNames.size} failing" else "",
+                                                style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.TextPrimary)
+                                            )
+                                            if (pr.failingNames.isNotEmpty()) {
+                                                Text(
+                                                    text = pr.failingNames.joinToString(", "),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ObsidianTokens.Amber,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onTestProwlarr()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = accent.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = "Test All",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = accent,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.JELLYSEERR -> {
+                        if (snapshot.pendingRequests.isNotEmpty()) {
+                            item(key = "card_jellyseerr") {
+                                BentoCard(accentGlow = ObsidianTokens.Violet) {
                                     Text(
-                                        text = pr.failingNames.joinToString(", "),
+                                        text = "PENDING REQUESTS (${snapshot.pendingRequests.size})",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianTokens.Amber,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        color = ObsidianTokens.Violet
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    snapshot.pendingRequests.take(4).forEachIndexed { idx, req ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(req.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("by ${req.requestedBy}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Surface(
+                                                    onClick = {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onApproveRequest(req)
+                                                    },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = ObsidianTokens.EmeraldDim,
+                                                    border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.35f))
+                                                ) {
+                                                    Text("Approve", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                                }
+                                                Surface(
+                                                    onClick = {
+                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        onDeclineRequest(req)
+                                                    },
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = ObsidianTokens.RoseDim,
+                                                    border = BorderStroke(1.dp, ObsidianTokens.Rose.copy(alpha = 0.35f))
+                                                ) {
+                                                    Text("Decline", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Rose, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                                }
+                                            }
+                                        }
+                                        if (idx < snapshot.pendingRequests.lastIndex) Spacer(Modifier.height(6.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.BAZARR -> {
+                        if (snapshot.health[ServiceType.BAZARR]?.configured == true) {
+                            item(key = "card_bazarr") {
+                                val bz = snapshot.bazarrStatus
+                                val totalMissing = bz.missingEpisodes + bz.missingMovies
+                                val accent = if (totalMissing == 0) ObsidianTokens.Emerald else ObsidianTokens.Amber
+                                BentoCard {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("BAZARR SUBTITLES", style = MaterialTheme.typography.labelSmall, color = accent)
+                                            Spacer(Modifier.height(4.dp))
+                                            TabularText(
+                                                text = "${bz.missingEpisodes} ep • ${bz.missingMovies} movie missing",
+                                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.TextPrimary)
+                                            )
+                                        }
+                                        Surface(
+                                            onClick = {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSearchBazarrMissing()
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = accent.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
+                                        ) {
+                                            Text("Search", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.HISTORY -> {
+                        if (snapshot.history.isNotEmpty()) {
+                            item(key = "card_history") {
+                                BentoCard {
+                                    Text("RECENT ACTIVITY", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                                    Spacer(Modifier.height(8.dp))
+                                    snapshot.history.take(5).forEachIndexed { idx, ev ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(ev.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("${ev.source.label} • ${ev.eventType}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            TabularText(text = ev.date, style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary))
+                                        }
+                                        if (idx < snapshot.history.lastIndex && idx < 4) Spacer(Modifier.height(6.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.LIVE_QUEUE -> {
+                        item(key = "card_live_queue") {
+                            val activeDlCount = snapshot.torrents.count { it.isActivelyDownloading }
+                            BentoCard(onClick = onOpenQueue) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("LIVE QUEUE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                                    TabularText(
+                                        text = if (activeDlCount > 0) "$activeDlCount active • ${snapshot.torrents.size} total"
+                                        else "${snapshot.torrents.size} total • Tap to manage",
+                                        style = TextStyle(fontSize = 10.sp, color = if (activeDlCount > 0) ObsidianTokens.Cyan else ObsidianTokens.TextMuted)
                                     )
                                 }
-                            }
-                            Surface(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onTestProwlarr()
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                color = accent.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
-                            ) {
-                                Text(
-                                    text = "Test All",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = accent,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Optional Jellyseerr Pending Requests Card
-            if (snapshot.pendingRequests.isNotEmpty()) {
-                item {
-                    BentoCard(accentGlow = ObsidianTokens.Violet) {
-                        Text(
-                            text = "PENDING REQUESTS (${snapshot.pendingRequests.size})",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ObsidianTokens.Violet
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        snapshot.pendingRequests.take(4).forEachIndexed { idx, req ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(req.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("by ${req.requestedBy}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Surface(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onApproveRequest(req)
-                                        },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = ObsidianTokens.EmeraldDim,
-                                        border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.35f))
-                                    ) {
-                                        Text("Approve", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
-                                    }
-                                    Surface(
-                                        onClick = {
-                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onDeclineRequest(req)
-                                        },
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = ObsidianTokens.RoseDim,
-                                        border = BorderStroke(1.dp, ObsidianTokens.Rose.copy(alpha = 0.35f))
-                                    ) {
-                                        Text("Decline", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Rose, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                Spacer(Modifier.height(10.dp))
+                                val preview = prioritizeCockpitQueue(snapshot.torrents, 4)
+                                if (preview.isEmpty()) {
+                                    Text(
+                                        text = if (snapshot.health[ServiceType.QBITTORRENT]?.loading == true) "Syncing qBittorrent queue…"
+                                        else "No active torrents reported.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ObsidianTokens.TextMuted
+                                    )
+                                } else {
+                                    preview.forEachIndexed { idx, torrent ->
+                                        CompactTorrentRow(torrent = torrent, onTogglePause = { onToggleTorrentPause(torrent) })
+                                        if (idx < preview.lastIndex) Spacer(Modifier.height(10.dp))
                                     }
                                 }
                             }
-                            if (idx < snapshot.pendingRequests.lastIndex) Spacer(Modifier.height(6.dp))
-                        }
-                    }
-                }
-            }
-
-            // Optional Bazarr Subtitle Health Card
-            if (snapshot.health[ServiceType.BAZARR]?.configured == true) {
-                item {
-                    val bz = snapshot.bazarrStatus
-                    val totalMissing = bz.missingEpisodes + bz.missingMovies
-                    val accent = if (totalMissing == 0) ObsidianTokens.Emerald else ObsidianTokens.Amber
-                    BentoCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("BAZARR SUBTITLES", style = MaterialTheme.typography.labelSmall, color = accent)
-                                Spacer(Modifier.height(4.dp))
-                                TabularText(
-                                    text = "${bz.missingEpisodes} ep • ${bz.missingMovies} movie missing",
-                                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.TextPrimary)
-                                )
-                            }
-                            Surface(
-                                onClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onSearchBazarrMissing()
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                color = accent.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
-                            ) {
-                                Text("Search", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Recent Activity / History Feed
-            if (snapshot.history.isNotEmpty()) {
-                item {
-                    BentoCard {
-                        Text("RECENT ACTIVITY", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
-                        Spacer(Modifier.height(8.dp))
-                        snapshot.history.take(5).forEachIndexed { idx, ev ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(ev.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${ev.source.label} • ${ev.eventType}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                TabularText(text = ev.date, style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary))
-                            }
-                            if (idx < snapshot.history.lastIndex && idx < 4) Spacer(Modifier.height(6.dp))
-                        }
-                    }
-                }
-            }
-
-            // Live Queue Preview (always prioritizes actively downloading items over queued/waiting)
-            item {
-                val activeDlCount = snapshot.torrents.count { it.isActivelyDownloading }
-                BentoCard(onClick = onOpenQueue) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("LIVE QUEUE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
-                        TabularText(
-                            text = if (activeDlCount > 0) "$activeDlCount active • ${snapshot.torrents.size} total"
-                            else "${snapshot.torrents.size} total • Tap to manage",
-                            style = TextStyle(fontSize = 10.sp, color = if (activeDlCount > 0) ObsidianTokens.Cyan else ObsidianTokens.TextMuted)
-                        )
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    val preview = prioritizeCockpitQueue(snapshot.torrents, 4)
-                    if (preview.isEmpty()) {
-                        Text(
-                            text = if (snapshot.health[ServiceType.QBITTORRENT]?.loading == true) "Syncing qBittorrent queue…"
-                            else "No active torrents reported.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ObsidianTokens.TextMuted
-                        )
-                    } else {
-                        preview.forEachIndexed { idx, torrent ->
-                            CompactTorrentRow(torrent = torrent, onTogglePause = { onToggleTorrentPause(torrent) })
-                            if (idx < preview.lastIndex) Spacer(Modifier.height(10.dp))
                         }
                     }
                 }

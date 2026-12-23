@@ -71,6 +71,7 @@ import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.design.TabularText
 import io.github.arrdock.core.model.Formatters
+import io.github.arrdock.core.model.GlobalSpeedLimits
 import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.TorrentDetails
 import io.github.arrdock.core.model.TorrentItem
@@ -103,6 +104,10 @@ fun QueueScreen(
     isLoadingTorrentDetails: Boolean = false,
     swipeLeftAction: QueueSwipeAction = QueueSwipeAction.DELETE,
     swipeRightAction: QueueSwipeAction = QueueSwipeAction.PAUSE_RESUME,
+    globalLimits: GlobalSpeedLimits = GlobalSpeedLimits(),
+    onLoadGlobalLimits: () -> Unit = {},
+    onSetGlobalDlLimit: (Long) -> Unit = {},
+    onSetGlobalUlLimit: (Long) -> Unit = {},
     onRefresh: () -> Unit = {},
     onConfigureQbit: () -> Unit = {},
     onTogglePauseAll: () -> Unit = {},
@@ -127,6 +132,7 @@ fun QueueScreen(
     var selectedHashes by remember { mutableStateOf<Set<String>>(emptySet()) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showLimitsSheet by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<TorrentItem?>(null) }
     var selectedTorrent by remember { mutableStateOf<TorrentItem?>(null) }
 
@@ -176,10 +182,34 @@ fun QueueScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Download Queue", style = MaterialTheme.typography.headlineSmall)
-                TabularText(
-                    text = "${filtered.size}/${torrents.size}",
-                    style = TextStyle(fontSize = 12.sp, color = ObsidianTokens.TextMuted)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isConfigured) {
+                        Surface(
+                            onClick = {
+                                onLoadGlobalLimits()
+                                showLimitsSheet = true
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            color = ObsidianTokens.CyanDim,
+                            border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                        ) {
+                            Text(
+                                text = "Limits & Ratios",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ObsidianTokens.Cyan,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    TabularText(
+                        text = "${filtered.size}/${torrents.size}",
+                        style = TextStyle(fontSize = 12.sp, color = ObsidianTokens.TextMuted)
+                    )
+                }
             }
 
             Spacer(Modifier.height(6.dp))
@@ -622,6 +652,122 @@ fun QueueScreen(
                                 }
                             }
                         }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showLimitsSheet) {
+        val categorySummaries = remember(torrents) {
+            torrents
+                .groupBy { it.category.ifBlank { "Uncategorized" } }
+                .entries
+                .sortedByDescending { (_, list) -> list.sumOf { it.sizeBytes } }
+                .map { (cat, list) ->
+                    val totalSize = list.sumOf { it.sizeBytes }
+                    val avgRatio = if (list.isEmpty()) 0.0 else list.sumOf { it.ratio } / list.size
+                    Triple(cat, list.size to totalSize, avgRatio)
+                }
+        }
+        val speedPresets = listOf(
+            0L to "∞",
+            1L * 1024 * 1024 to "1 MB/s",
+            5L * 1024 * 1024 to "5 MB/s",
+            10L * 1024 * 1024 to "10 MB/s",
+            25L * 1024 * 1024 to "25 MB/s"
+        )
+        ModalBottomSheet(
+            onDismissRequest = { showLimitsSheet = false },
+            containerColor = ObsidianTokens.CardSurfaceSolid
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Global Limits & Ratios", style = MaterialTheme.typography.headlineSmall, color = ObsidianTokens.TextPrimary)
+                Text("GLOBAL DOWNLOAD LIMIT", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(speedPresets) { (limit, label) ->
+                        FilterChip(
+                            selected = globalLimits.dlLimitBytesPerSec == limit,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSetGlobalDlLimit(limit)
+                            },
+                            label = { Text(label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.CyanDim,
+                                selectedLabelColor = ObsidianTokens.Cyan,
+                                containerColor = ObsidianTokens.Surface,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
+                }
+                Text("GLOBAL UPLOAD LIMIT", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(speedPresets) { (limit, label) ->
+                        FilterChip(
+                            selected = globalLimits.ulLimitBytesPerSec == limit,
+                            onClick = {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSetGlobalUlLimit(limit)
+                            },
+                            label = { Text(label, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.EmeraldDim,
+                                selectedLabelColor = ObsidianTokens.Emerald,
+                                containerColor = ObsidianTokens.Surface,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
+                }
+                Text("SHARE RATIO BY CATEGORY", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                if (categorySummaries.isEmpty()) {
+                    Text(
+                        text = "No torrents currently loaded.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianTokens.TextMuted
+                    )
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        categorySummaries.forEach { (cat, countSize, avgRatio) ->
+                            BentoCard(contentPadding = 10.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = cat,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ObsidianTokens.TextPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        TabularText(
+                                            text = "${countSize.first} torrent(s) • ${Formatters.bytes(countSize.second)}",
+                                            style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted)
+                                        )
+                                    }
+                                    TabularText(
+                                        text = "Ratio ${String.format("%.2f", avgRatio)}",
+                                        style = TextStyle(
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (avgRatio >= 1.0) ObsidianTokens.Emerald else ObsidianTokens.Amber
+                                        )
+                                    )
+                                }
+                            }
                         }
                     }
                 }

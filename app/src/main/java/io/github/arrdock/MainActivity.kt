@@ -348,6 +348,9 @@ private fun ArrDockRoot(
 
     val seriesList by vm.seriesList.collectAsStateWithLifecycle()
     val moviesList by vm.moviesList.collectAsStateWithLifecycle()
+    val sonarrTags by vm.sonarrTags.collectAsStateWithLifecycle()
+    val radarrTags by vm.radarrTags.collectAsStateWithLifecycle()
+    val globalLimits by vm.globalLimits.collectAsStateWithLifecycle()
     val wantedMissing by vm.wantedMissing.collectAsStateWithLifecycle()
     val wantedCutoff by vm.wantedCutoff.collectAsStateWithLifecycle()
     val isLoadingWanted by vm.isLoadingWanted.collectAsStateWithLifecycle()
@@ -468,6 +471,10 @@ private fun ArrDockRoot(
                 isLoadingTorrentDetails = isLoadingTorrentDetails,
                 swipeLeftAction = queueSwipeLeft,
                 swipeRightAction = queueSwipeRight,
+                globalLimits = globalLimits,
+                onLoadGlobalLimits = vm::loadGlobalLimits,
+                onSetGlobalDlLimit = vm::setGlobalDlLimit,
+                onSetGlobalUlLimit = vm::setGlobalUlLimit,
                 onRefresh = vm::refreshQueueOnly,
                 onConfigureQbit = {
                     focusServiceName = ServiceType.QBITTORRENT.name
@@ -494,6 +501,10 @@ private fun ArrDockRoot(
                 radarrConfig = configs[ServiceType.RADARR] ?: ServiceConfig(type = ServiceType.RADARR),
                 seriesList = seriesList,
                 moviesList = moviesList,
+                sonarrTags = sonarrTags,
+                radarrTags = radarrTags,
+                onBulkEditSeries = { ids, monitored -> vm.bulkEditSeries(ids, monitored = monitored) },
+                onBulkEditMovies = { ids, monitored -> vm.bulkEditMovies(ids, monitored = monitored) },
                 liveQueue = snapshot.liveQueue,
                 wantedMissing = wantedMissing,
                 wantedCutoff = wantedCutoff,

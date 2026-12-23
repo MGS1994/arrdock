@@ -1,0 +1,6 @@
+- Customizable Cockpit Card ordering and show/hide visibility now apply live across the entire Cockpit dashboard
+- Library tag filter chips (#tag) for Sonarr & Radarr inside the collapsible Filters drawer
+- Library Bulk edit mode: multi-select Series or Movies to Monitor or Unmonitor in one tap
+- Queue "Limits & Ratios" sheet with inline global Download/Upload speed limit presets and per-category share ratio summary
+- Manual Import Browser: pick or change the target Series/Movie directly for unmatched files before importing
+- Code cleanup: hoisted JSON pretty-printer in CredentialStore and updated docs for v1.9.2

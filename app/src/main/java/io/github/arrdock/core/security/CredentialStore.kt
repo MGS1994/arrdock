@@ -69,6 +69,7 @@ interface CredentialStore {
 class EncryptedCredentialStore(context: Context) : CredentialStore {
 
     private val json = NetworkFactory.json
+    private val prettyJson = Json { prettyPrint = true }
 
     private val prefs: SharedPreferences = createEncryptedPrefsSafely(context)
 
@@ -204,7 +205,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
             pollingIntervalSeconds = _pollingIntervalSeconds.value,
             services = ServiceType.entries.map { getConfig(it) }
         )
-        val plain = Json { prettyPrint = true }.encodeToString(payload)
+        val plain = prettyJson.encodeToString(payload)
         return if (!passphrase.isNullOrBlank()) {
             BackupCrypto.encrypt(plain, passphrase)
         } else {
