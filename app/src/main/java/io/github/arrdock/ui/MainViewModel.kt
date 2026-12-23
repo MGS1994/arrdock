@@ -1096,6 +1096,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _activities.value = _activities.value.filterNot { it.id == id }
     }
 
+    private fun runWithActivity(
+        label: String,
+        detail: String,
+        service: ServiceType,
+        block: suspend () -> ApiResult<Unit>
+    ) = runWithTrackedCommand(label, detail, service) {
+        when (val res = block()) {
+            is ApiResult.Success -> ApiResult.Success(null)
+            is ApiResult.Error -> res
+        }
+    }
+
     private fun runWithTrackedCommand(
         label: String,
         detail: String,
