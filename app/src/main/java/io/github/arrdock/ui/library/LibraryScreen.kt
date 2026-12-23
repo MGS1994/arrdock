@@ -1,5 +1,7 @@
 package io.github.arrdock.ui.library
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +33,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
@@ -65,6 +68,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +102,7 @@ private enum class LibraryTab(val label: String) {
     SERIES("Series"),
     MOVIES("Movies"),
     WANTED("Wanted"),
+    CLEANUP("Cleanup"),
     ADD("Add")
 }
 
@@ -128,6 +133,7 @@ fun LibraryScreen(
     posterLoader: PosterLoader,
     sonarrConfig: ServiceConfig,
     radarrConfig: ServiceConfig,
+    jellyfinBaseUrl: String = "",
     seriesList: List<LibrarySeries>,
     moviesList: List<LibraryMovie>,
     sonarrTags: List<ArrTag> = emptyList(),
@@ -330,6 +336,7 @@ fun LibraryScreen(
                         LibraryTab.SERIES -> ObsidianTokens.Cyan
                         LibraryTab.MOVIES -> ObsidianTokens.Emerald
                         LibraryTab.WANTED -> ObsidianTokens.Amber
+                        LibraryTab.CLEANUP -> ObsidianTokens.Rose
                         LibraryTab.ADD -> ObsidianTokens.Violet
                     }
                     Surface(
@@ -346,6 +353,7 @@ fun LibraryScreen(
                                 LibraryTab.SERIES -> "Series (${seriesList.size})"
                                 LibraryTab.MOVIES -> "Movies (${moviesList.size})"
                                 LibraryTab.WANTED -> "Wanted (${wantedMissing.size + wantedCutoff.size})"
+                                LibraryTab.CLEANUP -> "Cleanup"
                                 LibraryTab.ADD -> "Add"
                             },
                             fontSize = 11.sp,
@@ -400,6 +408,15 @@ fun LibraryScreen(
                     isLoading = isLoadingWanted,
                     onRefresh = onRefreshWanted,
                     onBatchSearch = onBatchSearchWanted
+                )
+            }
+
+            LibraryTab.CLEANUP -> {
+                CleanupTabContent(
+                    seriesList = seriesList,
+                    moviesList = moviesList,
+                    onOpenSeries = { selectedSeries = it },
+                    onOpenMovie = { selectedMovie = it }
                 )
             }
 
@@ -822,6 +839,7 @@ fun LibraryScreen(
             loader = posterLoader,
             apiKey = sonarrConfig.apiKey,
             allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
+            jellyfinBaseUrl = jellyfinBaseUrl,
             seasonEpisodes = seasonEpisodes,
             episodeQueueMap = episodeQueueMap,
             loadingSeasonKey = loadingSeasonKey,
@@ -854,6 +872,7 @@ fun LibraryScreen(
             loader = posterLoader,
             apiKey = radarrConfig.apiKey,
             allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
+            jellyfinBaseUrl = jellyfinBaseUrl,
             activities = activities,
             onDismissActivity = onDismissActivity,
             onDismiss = { selectedMovie = null },
@@ -887,6 +906,9 @@ fun LibraryScreen(
             isLoading = isLoadingManualImports,
             seriesList = seriesList,
             moviesList = moviesList,
+            seasonEpisodes = seasonEpisodes,
+            loadingSeasonKey = loadingSeasonKey,
+            onLoadSeasonEpisodes = onLoadSeasonEpisodes,
             defaultSonarrFolder = seriesList.firstOrNull()?.rootFolderPath.orEmpty(),
             defaultRadarrFolder = moviesList.firstOrNull()?.rootFolderPath.orEmpty(),
             onScan = onScanManualImports,
@@ -1442,6 +1464,7 @@ private fun SeriesDetailsSheet(
     loader: PosterLoader,
     apiKey: String?,
     allowSelfSignedTls: Boolean,
+    jellyfinBaseUrl: String = "",
     seasonEpisodes: Map<String, List<SeriesEpisode>>,
     episodeQueueMap: Map<Int, LiveQueueItem> = emptyMap(),
     loadingSeasonKey: String?,
@@ -1462,6 +1485,8 @@ private fun SeriesDetailsSheet(
     onRssSync: () -> Unit = {},
     onDelete: (Boolean, Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val normalizedJf = remember(jellyfinBaseUrl) { jellyfinBaseUrl.trim().trimEnd('/') }
     var confirmDelete by remember { mutableStateOf(false) }
     var expandedSeason by remember { mutableStateOf<Int?>(null) }
 
@@ -1531,6 +1556,33 @@ private fun SeriesDetailsSheet(
                     QuickCommandChip("Rescan Files", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
                     QuickCommandChip("Rename", ObsidianTokens.Emerald, Modifier.weight(1f), onRename)
                     QuickCommandChip("RSS Sync", ObsidianTokens.Violet, Modifier.weight(1f), onRssSync)
+                }
+            }
+
+            if (normalizedJf.isNotBlank()) {
+                item {
+                    Surface(
+                        onClick = {
+                            val q = Uri.encode(series.title)
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$normalizedJf/web/index.html#!/search.html?query=$q")))
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = ObsidianTokens.VioletDim,
+                        border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = ObsidianTokens.Violet, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Open in Jellyfin", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Violet)
+                        }
+                    }
                 }
             }
 
@@ -1762,6 +1814,7 @@ private fun MovieDetailsSheet(
     loader: PosterLoader,
     apiKey: String?,
     allowSelfSignedTls: Boolean,
+    jellyfinBaseUrl: String = "",
     activities: List<io.github.arrdock.core.model.BackgroundActivity> = emptyList(),
     onDismissActivity: (Long) -> Unit = {},
     onDismiss: () -> Unit,
@@ -1774,6 +1827,8 @@ private fun MovieDetailsSheet(
     onRssSync: () -> Unit = {},
     onDelete: (Boolean, Boolean) -> Unit
 ) {
+    val context = LocalContext.current
+    val normalizedJf = remember(jellyfinBaseUrl) { jellyfinBaseUrl.trim().trimEnd('/') }
     var confirmDelete by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
@@ -1837,6 +1892,31 @@ private fun MovieDetailsSheet(
                 QuickCommandChip("Rescan Files", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
                 QuickCommandChip("Rename", ObsidianTokens.Emerald, Modifier.weight(1f), onRename)
                 QuickCommandChip("RSS Sync", ObsidianTokens.Violet, Modifier.weight(1f), onRssSync)
+            }
+
+            if (normalizedJf.isNotBlank()) {
+                Surface(
+                    onClick = {
+                        val q = Uri.encode(movie.title)
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$normalizedJf/web/index.html#!/search.html?query=$q")))
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    color = ObsidianTokens.VioletDim,
+                    border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = ObsidianTokens.Violet, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Open in Jellyfin", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Violet)
+                    }
+                }
             }
 
             if (activities.isNotEmpty()) {
@@ -2029,10 +2109,18 @@ private fun ReleasesSheet(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(360.dp)
+                    modifier = Modifier.fillMaxWidth().height(380.dp)
                 ) {
                     items(releases, key = { "${it.indexerId}_${it.guid}" }) { rel ->
-                        BentoCard(contentPadding = 10.dp) {
+                        val scoreColor = when {
+                            rel.customFormatScore > 0 -> ObsidianTokens.Emerald
+                            rel.customFormatScore < 0 -> ObsidianTokens.Rose
+                            else -> ObsidianTokens.TextMuted
+                        }
+                        BentoCard(
+                            contentPadding = 10.dp,
+                            accentGlow = if (!rel.rejected && rel.customFormatScore > 0) ObsidianTokens.Emerald else null
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
@@ -2054,6 +2142,54 @@ private fun ReleasesSheet(
                                             color = if (rel.rejected) ObsidianTokens.Amber else ObsidianTokens.Emerald
                                         )
                                     )
+                                    if (rel.customFormatScore != 0 || rel.customFormats.isNotEmpty()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            item {
+                                                val sign = if (rel.customFormatScore > 0) "+" else ""
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = scoreColor.copy(alpha = 0.16f),
+                                                    border = BorderStroke(1.dp, scoreColor.copy(alpha = 0.35f))
+                                                ) {
+                                                    TabularText(
+                                                        text = "CF $sign${rel.customFormatScore}",
+                                                        style = TextStyle(
+                                                            fontSize = 9.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = scoreColor
+                                                        ),
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            items(rel.customFormats.take(5)) { cfName ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = ObsidianTokens.VioletDim,
+                                                    border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.3f))
+                                                ) {
+                                                    Text(
+                                                        text = cfName,
+                                                        fontSize = 9.sp,
+                                                        color = ObsidianTokens.Violet,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (rel.rejected && rel.rejections.isNotEmpty()) {
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(
+                                            text = rel.rejections.first(),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.Rose,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Surface(
@@ -2078,3 +2214,196 @@ private fun ReleasesSheet(
         }
     }
 }
+
+private enum class CleanupFilter(val label: String) {
+    ALL("All"),
+    ENDED("Ended Shows"),
+    UNMONITORED("Unmonitored"),
+    SERIES("Series"),
+    MOVIES("Movies")
+}
+
+private data class CleanupCandidate(
+    val key: String,
+    val title: String,
+    val reason: String,
+    val sizeBytes: Long,
+    val isSeries: Boolean,
+    val series: LibrarySeries? = null,
+    val movie: LibraryMovie? = null
+)
+
+@Composable
+private fun CleanupTabContent(
+    seriesList: List<LibrarySeries>,
+    moviesList: List<LibraryMovie>,
+    onOpenSeries: (LibrarySeries) -> Unit,
+    onOpenMovie: (LibraryMovie) -> Unit
+) {
+    var filter by remember { mutableStateOf(CleanupFilter.ALL) }
+
+    val candidates = remember(seriesList, moviesList, filter) {
+        val all = buildList {
+            seriesList.forEach { s ->
+                if (s.sizeOnDisk <= 0L) return@forEach
+                val isEnded = s.status.equals("ended", ignoreCase = true)
+                val isUnmon = !s.monitored
+                if (isEnded || isUnmon || s.completionFraction >= 1f) {
+                    val reason = buildString {
+                        if (isEnded) append("Ended")
+                        if (isUnmon) {
+                            if (isNotEmpty()) append(" • ")
+                            append("Unmonitored")
+                        }
+                        if (isEmpty() && s.completionFraction >= 1f) append("Completed")
+                    }
+                    add(
+                        CleanupCandidate(
+                            key = "s_${s.id}",
+                            title = s.title,
+                            reason = "$reason • ${s.episodeFileCount}/${s.totalEpisodeCount} eps",
+                            sizeBytes = s.sizeOnDisk,
+                            isSeries = true,
+                            series = s
+                        )
+                    )
+                }
+            }
+            moviesList.forEach { m ->
+                if (!m.hasFile || m.sizeOnDisk <= 0L) return@forEach
+                val reason = if (!m.monitored) "Unmonitored Movie" else "On Disk (${m.year ?: ""})"
+                add(
+                    CleanupCandidate(
+                        key = "m_${m.id}",
+                        title = m.title,
+                        reason = reason.trim(),
+                        sizeBytes = m.sizeOnDisk,
+                        isSeries = false,
+                        movie = m
+                    )
+                )
+            }
+        }
+        val filtered = when (filter) {
+            CleanupFilter.ALL -> all
+            CleanupFilter.ENDED -> all.filter { it.isSeries && it.series?.status.equals("ended", ignoreCase = true) }
+            CleanupFilter.UNMONITORED -> all.filter { (it.isSeries && it.series?.monitored == false) || (!it.isSeries && it.movie?.monitored == false) }
+            CleanupFilter.SERIES -> all.filter { it.isSeries }
+            CleanupFilter.MOVIES -> all.filter { !it.isSeries }
+        }
+        filtered.sortedByDescending { it.sizeBytes }
+    }
+
+    val totalBytes = remember(candidates) { candidates.sumOf { it.sizeBytes } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = ObsidianTokens.ScreenPadding),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        BentoCard(accentGlow = ObsidianTokens.Rose, contentPadding = 12.dp) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text("STORAGE CLEANUP ASSISTANT", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Rose)
+                    Spacer(Modifier.height(2.dp))
+                    TabularText(
+                        text = Formatters.bytes(totalBytes),
+                        style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
+                    )
+                }
+                TabularText(
+                    text = "${candidates.size} item(s)",
+                    style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
+                )
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Tap any item to inspect details or safely remove files from disk.",
+                style = MaterialTheme.typography.bodySmall,
+                color = ObsidianTokens.TextMuted
+            )
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(CleanupFilter.entries) { f ->
+                FilterChip(
+                    selected = filter == f,
+                    onClick = { filter = f },
+                    label = { Text(f.label, fontSize = 10.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = ObsidianTokens.RoseDim,
+                        selectedLabelColor = ObsidianTokens.Rose,
+                        containerColor = ObsidianTokens.CardSurfaceSolid,
+                        labelColor = ObsidianTokens.TextSecondary
+                    )
+                )
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            EmptyLibraryCard("No cleanup candidates found for this filter.")
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 110.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(candidates, key = { it.key }) { item ->
+                    val accent = if (item.isSeries) ObsidianTokens.Cyan else ObsidianTokens.Emerald
+                    BentoCard(
+                        contentPadding = 12.dp,
+                        onClick = {
+                            if (item.isSeries) item.series?.let(onOpenSeries)
+                            else item.movie?.let(onOpenMovie)
+                        }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ObsidianTokens.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = item.reason,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = ObsidianTokens.RoseDim,
+                                border = BorderStroke(1.dp, ObsidianTokens.Rose.copy(alpha = 0.35f))
+                            ) {
+                                TabularText(
+                                    text = Formatters.bytes(item.sizeBytes),
+                                    style = TextStyle(
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ObsidianTokens.Rose
+                                    ),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

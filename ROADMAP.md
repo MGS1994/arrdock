@@ -16,11 +16,12 @@
 - **`v1.9.1`** — Manual Import Browser (`/api/v3/manualimport`) sheet in Library `Wanted` tab, Sonarr/Radarr Tags & bulk editor APIs, qBittorrent global UL/DL speed limit APIs + Free-Space Guard (auto Alt-Speed or Pause All), Calendar Month View grid with `.ics` export, zero-cloud `WorkManager` periodic background alerts worker, Customizable Cockpit Cards settings (show/hide & reorder), per-service self-signed TLS toggle
 - **`v1.9.2`** — Live customizable Cockpit card reordering & show/hide rendering, Library tag filter chips (`#tag`) and Bulk Monitor/Unmonitor mode, Queue `Limits & Ratios` sheet (global DL/UL speed limit presets + per-category share ratio summary), Manual Import target Series/Movie match picker, `CredentialStore` `prettyJson` hoist, `README.md` update
 - **`v1.9.3`** — Real `/api/v3/command/{id}` polling in `BackgroundActivityBanner` (live Queued/Started/Completed/Failed states), non-secret 0ms `ColdStartCache` UI snapshot (speeds, disk %, top active torrents, Jellyfin/Prowlarr counts — zero API keys/URLs), GitHub Actions Node 24 upgrades (`checkout@v5`, `setup-gradle@v6`, `upload-artifact@v6`, `action-gh-release@v3`)
+- **`v2.0.0`** — Complete **Obsidian Bento 3.0** UI redesign (OLED `#05070C` canvas, ambient radial accent glow, glass hairline `BentoCard` borders, smooth Bezier sparkline with glowing tip, gradient progress bars, glowing status dots, Floating Glass Pill Navigation Bar), **Jellyfin Deep Links & Playback Resume** (`Continue Watching` / `Next Up` + 1-tap Open in Jellyfin), **Custom Formats & Quality Profile Viewer** (CF score pills & rejection reasons in Interactive Search, sorted by CF score), **Episode-Level Manual Import Picker** (Season + multi-episode checkboxes), **Storage Cleanup Assistant** (`Library → Cleanup` tab), backwards-compatible Multi-Instance model groundwork (`instanceId`, `displayName`)
 
 ---
 
-## Upcoming / Next (`v2.0.0` — Planned)
+## Upcoming / Next (`v2.1.0` — Planned)
 
-1. **Multi-Instance Support (e.g., Sonarr + Sonarr-Anime, Radarr + Radarr-4K)** — evolve `Models.kt` / `CredentialStore` from one config per `ServiceType` to multiple named instances with backup migration
+1. **Full Multi-Instance UI & Backup Migration (e.g., Sonarr + Sonarr-Anime, Radarr + Radarr-4K)** — evolve `CredentialStore` and UI tabs from single config per `ServiceType` to multiple named instances using the `v2.0.0` `instanceId`/`displayName` schema
 2. **SABnzbd / Transmission Support** *(Optional)* — alternate download client support alongside qBittorrent for Usenet or mixed setups
 3. **Lidarr / Readarr Integration** *(Optional)* — music & books monitoring alongside Sonarr and Radarr

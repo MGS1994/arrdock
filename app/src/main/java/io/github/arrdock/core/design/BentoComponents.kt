@@ -2,8 +2,8 @@ package io.github.arrdock.core.design
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -26,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -38,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.arrdock.core.model.ActivityStatus
+import io.github.arrdock.core.model.BackgroundActivity
 
 @Composable
 fun BentoCard(
@@ -45,7 +50,7 @@ fun BentoCard(
     borderColor: Color = ObsidianTokens.CardBorder,
     accentGlow: Color? = null,
     onClick: (() -> Unit)? = null,
-    contentPadding: Dp = 14.dp,
+    contentPadding: Dp = 15.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(ObsidianTokens.CardRadius)
@@ -53,6 +58,7 @@ fun BentoCard(
         Brush.verticalGradient(
             colors = listOf(
                 accentGlow.copy(alpha = 0.14f),
+                ObsidianTokens.CardSurfaceElevated.copy(alpha = 0.92f),
                 ObsidianTokens.CardSurface
             )
         )
@@ -64,12 +70,20 @@ fun BentoCard(
             )
         )
     }
+    val topEdge = if (accentGlow != null) {
+        accentGlow.copy(alpha = 0.42f)
+    } else {
+        ObsidianTokens.TopEdgeSheen
+    }
+    val borderBrush = Brush.verticalGradient(
+        colors = listOf(topEdge, borderColor, borderColor.copy(alpha = 0.65f))
+    )
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(bgBrush)
-            .border(BorderStroke(1.dp, borderColor), shape)
+            .border(BorderStroke(1.dp, borderBrush), shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding)
     ) {
@@ -81,14 +95,32 @@ fun BentoCard(
 fun StatusDot(
     color: Color,
     size: Dp = 8.dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    glow: Boolean = false
 ) {
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(color)
-    )
+    if (glow) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            Box(
+                modifier = Modifier
+                    .size(size * 1.9f)
+                    .clip(CircleShape)
+                    .background(color.copy(alpha = 0.24f))
+            )
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(color)
+        )
+    }
 }
 
 @Composable
@@ -119,7 +151,7 @@ fun ServiceStatusPill(
         color = ObsidianTokens.CardSurfaceSolid,
         border = BorderStroke(
             1.dp,
-            if (online) dotColor.copy(alpha = 0.35f) else ObsidianTokens.CardBorder
+            if (online) dotColor.copy(alpha = 0.38f) else ObsidianTokens.CardBorder
         )
     ) {
         Row(
@@ -127,7 +159,7 @@ fun ServiceStatusPill(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            StatusDot(color = dotColor, size = 7.dp)
+            StatusDot(color = dotColor, size = 7.dp, glow = online)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = name,
@@ -170,13 +202,13 @@ fun TabularText(
 fun BentoProgressBar(
     progress: Float,
     color: Color,
-    trackColor: Color = Color(0xFF1A2233),
+    trackColor: Color = Color(0xFF172033),
     height: Dp = 6.dp,
     modifier: Modifier = Modifier
 ) {
     val animated by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 350),
+        animationSpec = tween(durationMillis = 360),
         label = "bento_progress"
     )
     Box(
@@ -186,13 +218,19 @@ fun BentoProgressBar(
             .clip(RoundedCornerShape(height))
             .background(trackColor)
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(animated)
-                .height(height)
-                .clip(RoundedCornerShape(height))
-                .background(color)
-        )
+        if (animated > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(animated)
+                    .height(height)
+                    .clip(RoundedCornerShape(height))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(color.copy(alpha = 0.78f), color)
+                        )
+                    )
+            )
+        }
     }
 }
 
@@ -211,7 +249,7 @@ fun SpeedSparkline(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(34.dp)
     ) {
         val w = size.width
         val h = size.height
@@ -219,21 +257,26 @@ fun SpeedSparkline(
         fun drawSeries(samples: List<Long>, color: Color, fillAlpha: Float) {
             if (samples.size < 2) return
             val step = w / (samples.size - 1).coerceAtLeast(1)
-            val linePath = Path()
-            val fillPath = Path()
-            samples.forEachIndexed { idx, value ->
+            val points = samples.mapIndexed { idx, value ->
                 val x = idx * step
-                val y = h - ((value.toFloat() / maxVal).coerceIn(0f, 1f) * (h - 4f)) - 2f
-                if (idx == 0) {
-                    linePath.moveTo(x, y)
-                    fillPath.moveTo(x, h)
-                    fillPath.lineTo(x, y)
-                } else {
-                    linePath.lineTo(x, y)
-                    fillPath.lineTo(x, y)
-                }
+                val y = h - ((value.toFloat() / maxVal).coerceIn(0f, 1f) * (h - 8f)) - 4f
+                Offset(x, y)
             }
-            fillPath.lineTo((samples.size - 1) * step, h)
+
+            val linePath = Path().apply { moveTo(points.first().x, points.first().y) }
+            val fillPath = Path().apply {
+                moveTo(points.first().x, h)
+                lineTo(points.first().x, points.first().y)
+            }
+
+            for (i in 1 until points.size) {
+                val prev = points[i - 1]
+                val curr = points[i]
+                val midX = (prev.x + curr.x) / 2f
+                linePath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                fillPath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+            }
+            fillPath.lineTo(points.last().x, h)
             fillPath.close()
 
             drawPath(
@@ -245,18 +288,21 @@ fun SpeedSparkline(
             drawPath(
                 path = linePath,
                 color = color,
-                style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
+            val tip = points.last()
+            drawCircle(color = color.copy(alpha = 0.30f), radius = 7f, center = tip)
+            drawCircle(color = color, radius = 3.2f, center = tip)
         }
 
-        drawSeries(upSamples, ObsidianTokens.Emerald, 0.12f)
-        drawSeries(downSamples, ObsidianTokens.Cyan, 0.22f)
+        drawSeries(upSamples, ObsidianTokens.Emerald, 0.14f)
+        drawSeries(downSamples, ObsidianTokens.Cyan, 0.25f)
     }
 }
 
 @Composable
 fun BackgroundActivityBanner(
-    activities: List<io.github.arrdock.core.model.BackgroundActivity>,
+    activities: List<BackgroundActivity>,
     onDismiss: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -267,19 +313,19 @@ fun BackgroundActivityBanner(
     ) {
         activities.take(3).forEach { act ->
             val accent = when (act.status) {
-                io.github.arrdock.core.model.ActivityStatus.RUNNING -> ObsidianTokens.Cyan
-                io.github.arrdock.core.model.ActivityStatus.DONE -> ObsidianTokens.Emerald
-                io.github.arrdock.core.model.ActivityStatus.ERROR -> ObsidianTokens.Rose
+                ActivityStatus.RUNNING -> ObsidianTokens.Cyan
+                ActivityStatus.DONE -> ObsidianTokens.Emerald
+                ActivityStatus.ERROR -> ObsidianTokens.Rose
             }
             val badge = when (act.status) {
-                io.github.arrdock.core.model.ActivityStatus.RUNNING -> "RUNNING"
-                io.github.arrdock.core.model.ActivityStatus.DONE -> "DONE"
-                io.github.arrdock.core.model.ActivityStatus.ERROR -> "FAILED"
+                ActivityStatus.RUNNING -> "RUNNING"
+                ActivityStatus.DONE -> "DONE"
+                ActivityStatus.ERROR -> "FAILED"
             }
             BentoCard(
                 accentGlow = accent,
-                borderColor = accent.copy(alpha = 0.4f),
-                contentPadding = 10.dp,
+                borderColor = accent.copy(alpha = 0.42f),
+                contentPadding = 11.dp,
                 onClick = { onDismiss(act.id) }
             ) {
                 Row(
@@ -292,7 +338,7 @@ fun BackgroundActivityBanner(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        StatusDot(color = accent, size = 7.dp)
+                        StatusDot(color = accent, size = 7.dp, glow = act.status == ActivityStatus.RUNNING)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = act.label,
@@ -313,26 +359,32 @@ fun BackgroundActivityBanner(
                             }
                         }
                     }
-                    Text(
-                        text = badge,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accent,
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = accent.copy(alpha = 0.16f),
                         modifier = Modifier.padding(start = 8.dp)
-                    )
+                    ) {
+                        Text(
+                            text = badge,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
                 }
-                if (act.status == io.github.arrdock.core.model.ActivityStatus.RUNNING) {
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
-                    androidx.compose.material3.LinearProgressIndicator(
+                if (act.status == ActivityStatus.RUNNING) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(4.dp)
                             .clip(RoundedCornerShape(4.dp)),
                         color = accent,
-                        trackColor = Color(0xFF1A2233)
+                        trackColor = Color(0xFF172033)
                     )
-                } else if (act.status == io.github.arrdock.core.model.ActivityStatus.DONE) {
-                    androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+                } else if (act.status == ActivityStatus.DONE) {
+                    Spacer(Modifier.height(6.dp))
                     BentoProgressBar(progress = 1f, color = ObsidianTokens.Emerald, height = 4.dp)
                 }
             }

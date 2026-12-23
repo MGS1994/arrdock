@@ -7,7 +7,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,13 +37,11 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +54,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -401,106 +408,109 @@ private fun ArrDockRoot(
         }
     }
 
-    Scaffold(
-        containerColor = ObsidianTokens.Background,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        bottomBar = {
-            NavigationBar(
-                containerColor = ObsidianTokens.Surface,
-                contentColor = ObsidianTokens.TextPrimary
-            ) {
-                ArrDockTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = activeTab == tab,
-                        onClick = {
-                            if (tab != ArrDockTab.SETTINGS) focusServiceName = null
-                            activeTabName = tab.name
-                        },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                            unselectedIconColor = ObsidianTokens.TextMuted,
-                            unselectedTextColor = ObsidianTokens.TextMuted
-                        )
-                    )
-                }
+    val jellyfinBaseUrl = remember(configs) {
+        configs[ServiceType.JELLYFIN]?.normalizedBaseUrl().orEmpty()
+    }
+    val ambientAccent = MaterialTheme.colorScheme.primary
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ObsidianTokens.Background)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(ambientAccent.copy(alpha = 0.10f), Color.Transparent),
+                    center = Offset(260f, 120f),
+                    radius = 900f
+                )
+            )
+    ) {
+        Scaffold(
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                FloatingObsidianNavBar(
+                    activeTab = activeTab,
+                    onSelectTab = { tab ->
+                        if (tab != ArrDockTab.SETTINGS) focusServiceName = null
+                        activeTabName = tab.name
+                    }
+                )
             }
-        }
-    ) { innerPadding ->
-        val mod = Modifier.padding(innerPadding)
-        when (activeTab) {
-            ArrDockTab.COCKPIT -> CockpitScreen(
-                snapshot = snapshot,
-                downHistory = downHistory,
-                upHistory = upHistory,
-                isManualRefreshing = isManualRefreshing,
-                refreshConfirm = refreshConfirm,
-                cardOrder = cockpitCardOrder,
-                hiddenCards = hiddenCockpitCards,
-                monthCalendar = monthCalendar,
-                onLoadMonthCalendar = vm::loadMonthCalendar,
-                onRefresh = vm::refreshManual,
-                onTogglePauseAll = vm::togglePauseAll,
-                onToggleAltSpeed = vm::toggleAltSpeed,
-                onToggleTorrentPause = vm::toggleTorrentPause,
-                onRemoveQueueWarning = vm::removeQueueWarning,
-                onImportQueueWarning = vm::triggerImportRescan,
-                onApproveRequest = vm::approveRequest,
-                onDeclineRequest = vm::declineRequest,
-                onSearchBazarrMissing = vm::searchBazarrMissing,
-                onScanJellyfin = vm::scanJellyfinLibrary,
-                onControlJellyfinSession = vm::controlJellyfinSession,
-                onSendJellyfinMessage = vm::sendJellyfinMessage,
-                onTestProwlarr = vm::testAllProwlarrIndexers,
-                onOpenServiceSetup = { service ->
-                    focusServiceName = service.name
-                    activeTabName = ArrDockTab.SETTINGS.name
-                },
-                onOpenQueue = { activeTabName = ArrDockTab.QUEUE.name },
-                modifier = mod
-            )
-            ArrDockTab.QUEUE -> QueueScreen(
-                torrents = snapshot.torrents,
-                isConfigured = (configs[ServiceType.QBITTORRENT]?.isConfigured == true),
-                allPaused = snapshot.transfer.allPaused,
-                isManualRefreshing = isQueueRefreshing,
-                torrentDetails = torrentDetails,
-                isLoadingTorrentDetails = isLoadingTorrentDetails,
-                swipeLeftAction = queueSwipeLeft,
-                swipeRightAction = queueSwipeRight,
-                globalLimits = globalLimits,
-                onLoadGlobalLimits = vm::loadGlobalLimits,
-                onSetGlobalDlLimit = vm::setGlobalDlLimit,
-                onSetGlobalUlLimit = vm::setGlobalUlLimit,
-                onRefresh = vm::refreshQueueOnly,
-                onConfigureQbit = {
-                    focusServiceName = ServiceType.QBITTORRENT.name
-                    activeTabName = ArrDockTab.SETTINGS.name
-                },
-                onTogglePauseAll = vm::togglePauseAll,
-                onReannounceStalled = vm::reannounceStalled,
-                onTogglePause = vm::toggleTorrentPause,
-                onReannounce = vm::reannounceTorrent,
-                onDelete = vm::deleteTorrent,
-                onOpenTorrentDetails = vm::loadTorrentDetails,
-                onDismissTorrentDetails = vm::clearTorrentDetails,
-                onToggleSequential = vm::toggleTorrentSequential,
-                onSetDlLimit = vm::setTorrentDlLimit,
-                onSetUlLimit = vm::setTorrentUlLimit,
-                onSetCategory = vm::setTorrentCategory,
-                onSetLocation = vm::setTorrentLocation,
-                onBatchPause = vm::batchSetPaused,
-                modifier = mod
-            )
-            ArrDockTab.LIBRARY -> LibraryScreen(
-                posterLoader = vm.posterLoader,
-                sonarrConfig = configs[ServiceType.SONARR] ?: ServiceConfig(type = ServiceType.SONARR),
-                radarrConfig = configs[ServiceType.RADARR] ?: ServiceConfig(type = ServiceType.RADARR),
-                seriesList = seriesList,
-                moviesList = moviesList,
+        ) { innerPadding ->
+            val mod = Modifier.padding(innerPadding)
+            when (activeTab) {
+                ArrDockTab.COCKPIT -> CockpitScreen(
+                    snapshot = snapshot,
+                    downHistory = downHistory,
+                    upHistory = upHistory,
+                    isManualRefreshing = isManualRefreshing,
+                    refreshConfirm = refreshConfirm,
+                    jellyfinBaseUrl = jellyfinBaseUrl,
+                    cardOrder = cockpitCardOrder,
+                    hiddenCards = hiddenCockpitCards,
+                    monthCalendar = monthCalendar,
+                    onLoadMonthCalendar = vm::loadMonthCalendar,
+                    onRefresh = vm::refreshManual,
+                    onTogglePauseAll = vm::togglePauseAll,
+                    onToggleAltSpeed = vm::toggleAltSpeed,
+                    onToggleTorrentPause = vm::toggleTorrentPause,
+                    onRemoveQueueWarning = vm::removeQueueWarning,
+                    onImportQueueWarning = vm::triggerImportRescan,
+                    onApproveRequest = vm::approveRequest,
+                    onDeclineRequest = vm::declineRequest,
+                    onSearchBazarrMissing = vm::searchBazarrMissing,
+                    onScanJellyfin = vm::scanJellyfinLibrary,
+                    onControlJellyfinSession = vm::controlJellyfinSession,
+                    onSendJellyfinMessage = vm::sendJellyfinMessage,
+                    onTestProwlarr = vm::testAllProwlarrIndexers,
+                    onOpenServiceSetup = { service ->
+                        focusServiceName = service.name
+                        activeTabName = ArrDockTab.SETTINGS.name
+                    },
+                    onOpenQueue = { activeTabName = ArrDockTab.QUEUE.name },
+                    modifier = mod
+                )
+                ArrDockTab.QUEUE -> QueueScreen(
+                    torrents = snapshot.torrents,
+                    isConfigured = (configs[ServiceType.QBITTORRENT]?.isConfigured == true),
+                    allPaused = snapshot.transfer.allPaused,
+                    isManualRefreshing = isQueueRefreshing,
+                    torrentDetails = torrentDetails,
+                    isLoadingTorrentDetails = isLoadingTorrentDetails,
+                    swipeLeftAction = queueSwipeLeft,
+                    swipeRightAction = queueSwipeRight,
+                    globalLimits = globalLimits,
+                    onLoadGlobalLimits = vm::loadGlobalLimits,
+                    onSetGlobalDlLimit = vm::setGlobalDlLimit,
+                    onSetGlobalUlLimit = vm::setGlobalUlLimit,
+                    onRefresh = vm::refreshQueueOnly,
+                    onConfigureQbit = {
+                        focusServiceName = ServiceType.QBITTORRENT.name
+                        activeTabName = ArrDockTab.SETTINGS.name
+                    },
+                    onTogglePauseAll = vm::togglePauseAll,
+                    onReannounceStalled = vm::reannounceStalled,
+                    onTogglePause = vm::toggleTorrentPause,
+                    onReannounce = vm::reannounceTorrent,
+                    onDelete = vm::deleteTorrent,
+                    onOpenTorrentDetails = vm::loadTorrentDetails,
+                    onDismissTorrentDetails = vm::clearTorrentDetails,
+                    onToggleSequential = vm::toggleTorrentSequential,
+                    onSetDlLimit = vm::setTorrentDlLimit,
+                    onSetUlLimit = vm::setTorrentUlLimit,
+                    onSetCategory = vm::setTorrentCategory,
+                    onSetLocation = vm::setTorrentLocation,
+                    onBatchPause = vm::batchSetPaused,
+                    modifier = mod
+                )
+                ArrDockTab.LIBRARY -> LibraryScreen(
+                    posterLoader = vm.posterLoader,
+                    sonarrConfig = configs[ServiceType.SONARR] ?: ServiceConfig(type = ServiceType.SONARR),
+                    radarrConfig = configs[ServiceType.RADARR] ?: ServiceConfig(type = ServiceType.RADARR),
+                    jellyfinBaseUrl = jellyfinBaseUrl,
+                    seriesList = seriesList,
+                    moviesList = moviesList,
                 sonarrTags = sonarrTags,
                 radarrTags = radarrTags,
                 onBulkEditSeries = { ids, monitored -> vm.bulkEditSeries(ids, monitored = monitored) },
@@ -620,6 +630,7 @@ private fun ArrDockRoot(
                 modifier = mod
             )
         }
+    }
     }
 
     // Incoming magnet link dialog
@@ -784,3 +795,79 @@ private fun ArrDockRoot(
         }
     }
 }
+
+@Composable
+private fun FloatingObsidianNavBar(
+    activeTab: ArrDockTab,
+    onSelectTab: (ArrDockTab) -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            color = ObsidianTokens.CardSurfaceSolid.copy(alpha = 0.94f),
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(ObsidianTokens.TopEdgeSheen, ObsidianTokens.CardBorder)
+                )
+            ),
+            shadowElevation = 12.dp
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ArrDockTab.entries.forEach { tab ->
+                    val selected = activeTab == tab
+                    val bgColor by animateColorAsState(
+                        targetValue = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "nav_bg"
+                    )
+                    val fgColor by animateColorAsState(
+                        targetValue = if (selected) accent else ObsidianTokens.TextMuted,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "nav_fg"
+                    )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(bgColor)
+                            .clickable { onSelectTab(tab) }
+                            .padding(horizontal = if (selected) 14.dp else 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = fgColor,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        if (selected) {
+                            Text(
+                                text = tab.label,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = fgColor,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

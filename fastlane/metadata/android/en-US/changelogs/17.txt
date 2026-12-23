@@ -1,0 +1,6 @@
+- Complete Obsidian Bento 3.0 UI Redesign: deeper OLED canvas (#05070C), ambient radial accent glow backdrop, glass top-edge gradient hairline BentoCard borders, smooth cubic Bezier sparkline with glowing live tips, gradient progress bars, glowing status dots, bolder Hero typography, and a new Floating Glass Pill Navigation Bar
+- Jellyfin Deep Links & Playback Resume: live Continue Watching & Next Up strip with progress bars inside Jellyfin Pulse, plus 1-tap "Open in Jellyfin" deep links from Pulse, Recently Added, and Movie/Series Details sheets
+- Custom Formats & Quality Profile Viewer: Interactive Release Search now displays Custom Format scores (CF +N / -N), triggered Custom Format pills, and rejection reasons, sorting approved releases by CF score first
+- Episode-Level Manual Import Picker: pick a specific Season and multi-select Episodes (including multi-episode files) for unmatched Sonarr downloads in ManualImportSheet
+- Storage Cleanup Assistant: new Library -> Cleanup tab showing total reclaimable disk space across Ended/Completed/Unmonitored Series & Movies sorted largest-first with 1-tap safe delete
+- Multi-Instance Support groundwork: backwards-compatible instanceId and displayName fields added to ServiceConfig

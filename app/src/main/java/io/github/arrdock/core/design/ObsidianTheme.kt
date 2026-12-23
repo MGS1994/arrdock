@@ -28,43 +28,52 @@ private val ObsidianColorScheme = darkColorScheme(
 )
 
 private val ObsidianTypography = Typography(
+    headlineLarge = TextStyle(
+        fontSize = 28.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.7).sp,
+        color = ObsidianTokens.TextPrimary
+    ),
     headlineSmall = TextStyle(
-        fontSize = 22.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.4).sp,
+        fontSize = 23.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.5).sp,
         color = ObsidianTokens.TextPrimary
     ),
     titleMedium = TextStyle(
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = (-0.1).sp,
+        letterSpacing = (-0.2).sp,
         color = ObsidianTokens.TextPrimary
     ),
     titleSmall = TextStyle(
         fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = (-0.1).sp,
         color = ObsidianTokens.TextSecondary
     ),
     bodyMedium = TextStyle(
         fontSize = 13.sp,
         fontWeight = FontWeight.Normal,
+        lineHeight = 18.sp,
         color = ObsidianTokens.TextPrimary
     ),
     bodySmall = TextStyle(
         fontSize = 11.sp,
         fontWeight = FontWeight.Normal,
+        lineHeight = 15.sp,
         color = ObsidianTokens.TextSecondary
     ),
     labelMedium = TextStyle(
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
-        letterSpacing = 0.4.sp,
+        letterSpacing = 0.5.sp,
         color = ObsidianTokens.TextSecondary
     ),
     labelSmall = TextStyle(
         fontSize = 10.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.5.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
         color = ObsidianTokens.TextMuted
     )
 )

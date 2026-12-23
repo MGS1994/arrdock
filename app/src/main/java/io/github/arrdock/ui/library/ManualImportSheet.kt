@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -25,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +47,7 @@ import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.ManualImportCandidate
+import io.github.arrdock.core.model.SeriesEpisode
 import io.github.arrdock.core.model.ServiceType
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -53,6 +57,9 @@ fun ManualImportSheet(
     isLoading: Boolean,
     seriesList: List<LibrarySeries> = emptyList(),
     moviesList: List<LibraryMovie> = emptyList(),
+    seasonEpisodes: Map<String, List<SeriesEpisode>> = emptyMap(),
+    loadingSeasonKey: String? = null,
+    onLoadSeasonEpisodes: (Int, Int) -> Unit = { _, _ -> },
     defaultSonarrFolder: String = "",
     defaultRadarrFolder: String = "",
     onScan: (ServiceType, String) -> Unit,
@@ -65,7 +72,10 @@ fun ManualImportSheet(
     }
     var importMode by remember { mutableStateOf("move") }
     val matchOverrides = remember { mutableStateMapOf<String, Pair<Int, String>>() }
+    val episodeOverrides = remember { mutableStateMapOf<String, List<Int>>() }
+    val episodeLabels = remember { mutableStateMapOf<String, String>() }
     var pickingFor by remember { mutableStateOf<ManualImportCandidate?>(null) }
+    var pickingEpisodesFor by remember { mutableStateOf<Pair<ManualImportCandidate, LibrarySeries>?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
         Column(
@@ -152,20 +162,28 @@ fun ManualImportSheet(
             } else {
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth().height(320.dp)
+                    modifier = Modifier.fillMaxWidth().height(340.dp)
                 ) {
                     items(candidates, key = { it.path }) { item ->
                         val override = matchOverrides[item.path]
-                        val resolved = if (override != null) {
-                            if (item.source == ServiceType.SONARR) {
-                                item.copy(seriesId = override.first, targetLabel = override.second)
-                            } else {
-                                item.copy(movieId = override.first, targetLabel = override.second)
+                        val epOverride = episodeOverrides[item.path]
+                        val resolved = item.copy(
+                            seriesId = if (override != null && item.source == ServiceType.SONARR) override.first else item.seriesId,
+                            movieId = if (override != null && item.source == ServiceType.RADARR) override.first else item.movieId,
+                            episodeIds = epOverride ?: item.episodeIds,
+                            targetLabel = buildString {
+                                val base = override?.second ?: item.targetLabel.ifBlank { "Unmatched" }
+                                append(base)
+                                val epLbl = episodeLabels[item.path]
+                                if (!epLbl.isNullOrBlank()) append(" • $epLbl")
                             }
-                        } else item
+                        )
                         val hasMatch = resolved.seriesId != null || resolved.movieId != null
                         val canPick = (item.source == ServiceType.SONARR && seriesList.isNotEmpty()) ||
                             (item.source == ServiceType.RADARR && moviesList.isNotEmpty())
+                        val matchedSeries = if (item.source == ServiceType.SONARR && resolved.seriesId != null) {
+                            seriesList.firstOrNull { it.id == resolved.seriesId }
+                        } else null
 
                         BentoCard(contentPadding = 10.dp) {
                             Row(
@@ -181,12 +199,19 @@ fun ManualImportSheet(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     TabularText(
-                                        text = "${resolved.quality} • ${Formatters.bytes(resolved.sizeBytes)} • ${resolved.targetLabel.ifBlank { "Unmatched" }}",
+                                        text = "${resolved.quality} • ${Formatters.bytes(resolved.sizeBytes)} • ${resolved.targetLabel}",
                                         style = TextStyle(
                                             fontSize = 10.sp,
                                             color = if (hasMatch) ObsidianTokens.Emerald else ObsidianTokens.Amber
                                         )
                                     )
+                                    if (resolved.episodeIds.isNotEmpty()) {
+                                        Text(
+                                            text = "${resolved.episodeIds.size} episode(s) mapped",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.Cyan
+                                        )
+                                    }
                                     if (resolved.rejections.isNotEmpty()) {
                                         Text(
                                             text = resolved.rejections.first(),
@@ -214,6 +239,22 @@ fun ManualImportSheet(
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = ObsidianTokens.Cyan,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                    if (matchedSeries != null && matchedSeries.seasons.isNotEmpty()) {
+                                        Surface(
+                                            onClick = { pickingEpisodesFor = item to matchedSeries },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = ObsidianTokens.VioletDim,
+                                            border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.35f))
+                                        ) {
+                                            Text(
+                                                text = if (resolved.episodeIds.isNotEmpty()) "Eps (${resolved.episodeIds.size})" else "Episodes",
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = ObsidianTokens.Violet,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                             )
                                         }
@@ -285,7 +326,16 @@ fun ManualImportSheet(
                                     .fillMaxWidth()
                                     .clickable {
                                         matchOverrides[targetCandidate.path] = id to label
+                                        episodeOverrides.remove(targetCandidate.path)
+                                        episodeLabels.remove(targetCandidate.path)
                                         pickingFor = null
+                                        if (isSonarr) {
+                                            seriesList.firstOrNull { it.id == id }?.let { picked ->
+                                                if (picked.seasons.isNotEmpty()) {
+                                                    pickingEpisodesFor = targetCandidate to picked
+                                                }
+                                            }
+                                        }
                                     }
                                     .padding(vertical = 10.dp, horizontal = 4.dp)
                             )
@@ -296,6 +346,134 @@ fun ManualImportSheet(
             confirmButton = {
                 TextButton(onClick = { pickingFor = null }) {
                     Text("Close", color = ObsidianTokens.TextSecondary)
+                }
+            }
+        )
+    }
+
+    pickingEpisodesFor?.let { (targetCandidate, series) ->
+        val defaultSeason = series.seasons.firstOrNull { it.seasonNumber > 0 }?.seasonNumber
+            ?: series.seasons.first().seasonNumber
+        var selectedSeason by remember(series.id) { mutableStateOf(defaultSeason) }
+        val key = "${series.id}:$selectedSeason"
+        val episodes = seasonEpisodes[key].orEmpty()
+        var chosenIds by remember(targetCandidate.path) {
+            mutableStateOf((episodeOverrides[targetCandidate.path] ?: targetCandidate.episodeIds).toSet())
+        }
+
+        LaunchedEffect(series.id, selectedSeason) {
+            if (seasonEpisodes[key] == null) {
+                onLoadSeasonEpisodes(series.id, selectedSeason)
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { pickingEpisodesFor = null },
+            containerColor = ObsidianTokens.CardSurfaceSolid,
+            title = {
+                Column {
+                    Text("Map Episodes", color = ObsidianTokens.TextPrimary)
+                    Text(
+                        text = series.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianTokens.Cyan,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(series.seasons, key = { it.seasonNumber }) { s ->
+                            val lbl = if (s.seasonNumber == 0) "Specials" else "S${s.seasonNumber.toString().padStart(2, '0')}"
+                            FilterChip(
+                                selected = selectedSeason == s.seasonNumber,
+                                onClick = { selectedSeason = s.seasonNumber },
+                                label = { Text(lbl, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ObsidianTokens.VioletDim,
+                                    selectedLabelColor = ObsidianTokens.Violet,
+                                    containerColor = ObsidianTokens.Surface,
+                                    labelColor = ObsidianTokens.TextSecondary
+                                )
+                            )
+                        }
+                    }
+                    if (loadingSeasonKey == key) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            CircularProgressIndicator(color = ObsidianTokens.Violet)
+                        }
+                    } else if (episodes.isEmpty()) {
+                        Text(
+                            text = "No episodes loaded for this season.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ObsidianTokens.TextMuted
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.fillMaxWidth().height(240.dp)) {
+                            items(episodes, key = { it.id }) { ep ->
+                                val checked = ep.id in chosenIds
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            chosenIds = if (checked) chosenIds - ep.id else chosenIds + ep.id
+                                        }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { isOn ->
+                                            chosenIds = if (isOn) chosenIds + ep.id else chosenIds - ep.id
+                                        }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        TabularText(
+                                            text = "S${ep.seasonNumber}E${ep.episodeNumber.toString().padStart(2, '0')} • ${ep.title}",
+                                            style = TextStyle(fontSize = 12.sp, color = ObsidianTokens.TextPrimary),
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = ep.statusText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (ep.hasFile) ObsidianTokens.Emerald else ObsidianTokens.TextMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val sortedIds = chosenIds.toList().sorted()
+                    if (sortedIds.isNotEmpty()) {
+                        episodeOverrides[targetCandidate.path] = sortedIds
+                        val pickedLabels = episodes
+                            .filter { it.id in chosenIds }
+                            .sortedBy { it.episodeNumber }
+                            .joinToString(", ") { "E${it.episodeNumber.toString().padStart(2, '0')}" }
+                        episodeLabels[targetCandidate.path] = if (pickedLabels.isNotBlank()) {
+                            "S${selectedSeason.toString().padStart(2, '0')} $pickedLabels"
+                        } else {
+                            "${sortedIds.size} eps"
+                        }
+                    }
+                    pickingEpisodesFor = null
+                }) {
+                    Text("Apply (${chosenIds.size})", color = ObsidianTokens.Emerald, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pickingEpisodesFor = null }) {
+                    Text("Cancel", color = ObsidianTokens.TextSecondary)
                 }
             }
         )

@@ -1,9 +1,12 @@
 package io.github.arrdock.ui.cockpit
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -25,6 +28,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -47,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -80,6 +85,7 @@ fun CockpitScreen(
     upHistory: List<Long>,
     isManualRefreshing: Boolean,
     refreshConfirm: String? = null,
+    jellyfinBaseUrl: String = "",
     cardOrder: List<CockpitCardId> = CockpitCardId.entries.toList(),
     hiddenCards: Set<CockpitCardId> = emptySet(),
     monthCalendar: List<CalendarEntry> = emptyList(),
@@ -130,10 +136,29 @@ fun CockpitScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text(
-                            text = "ArrDock",
-                            style = MaterialTheme.typography.headlineSmall
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "ArrDock",
+                                style = MaterialTheme.typography.headlineLarge
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = ObsidianTokens.CyanDim,
+                                border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                            ) {
+                                Text(
+                                    text = "v2",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ObsidianTokens.Cyan,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -144,7 +169,8 @@ fun CockpitScreen(
                                     loadingCount > 0 -> ObsidianTokens.Cyan
                                     else -> ObsidianTokens.TextMuted
                                 },
-                                size = 6.dp
+                                size = 6.dp,
+                                glow = onlineCount > 0 || loadingCount > 0
                             )
                             Text(
                                 text = when {
@@ -433,6 +459,17 @@ fun CockpitScreen(
                                     )
                                     Spacer(Modifier.weight(1f))
                                     Spacer(Modifier.height(6.dp))
+                                    val firstResume = snapshot.jellyfinPulse.resumeItems.firstOrNull()
+                                    if (firstResume != null) {
+                                        Text(
+                                            text = "▶ ${firstResume.title}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.Violet,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                    }
                                     TabularText(
                                         text = "${snapshot.jellyfinPulse.movieCount} movies • ${snapshot.jellyfinPulse.seriesCount} shows",
                                         style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted),
@@ -893,6 +930,7 @@ fun CockpitScreen(
     if (showJellyfinSheet) {
         JellyfinDetailsSheet(
             pulse = snapshot.jellyfinPulse,
+            jellyfinBaseUrl = jellyfinBaseUrl,
             onScanLibrary = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onScanJellyfin()
@@ -921,11 +959,25 @@ fun CockpitScreen(
 @Composable
 private fun JellyfinDetailsSheet(
     pulse: JellyfinPulse,
+    jellyfinBaseUrl: String = "",
     onScanLibrary: () -> Unit,
     onControlSession: (String, Boolean) -> Unit,
     onSendMessage: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val normalizedJf = remember(jellyfinBaseUrl) { jellyfinBaseUrl.trim().trimEnd('/') }
+    fun openJellyfinItem(itemId: String?) {
+        if (normalizedJf.isBlank()) return
+        val targetUrl = if (!itemId.isNullOrBlank()) {
+            "$normalizedJf/web/index.html#!/details?id=$itemId"
+        } else {
+            "$normalizedJf/web/index.html"
+        }
+        runCatching {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+        }
+    }
     var messageTargetSessionId by remember { mutableStateOf<String?>(null) }
     var messageText by remember { mutableStateOf("") }
 
@@ -1064,12 +1116,69 @@ private fun JellyfinDetailsSheet(
                 }
             }
 
+            if (pulse.resumeItems.isNotEmpty()) {
+                Text("CONTINUE WATCHING & NEXT UP", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pulse.resumeItems.take(5).forEach { r ->
+                        BentoCard(
+                            contentPadding = 10.dp,
+                            accentGlow = if (r.isNextUp) ObsidianTokens.Emerald else ObsidianTokens.Cyan,
+                            onClick = if (normalizedJf.isNotBlank()) ({ openJellyfinItem(r.id) }) else null
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = r.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = ObsidianTokens.TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = r.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ObsidianTokens.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (normalizedJf.isNotBlank()) {
+                                    Spacer(Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInNew,
+                                        contentDescription = "Open in Jellyfin",
+                                        tint = if (r.isNextUp) ObsidianTokens.Emerald else ObsidianTokens.Cyan,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            if (r.progress != null && r.progress > 0f) {
+                                Spacer(Modifier.height(6.dp))
+                                BentoProgressBar(progress = r.progress, color = ObsidianTokens.Cyan, height = 4.dp)
+                            }
+                        }
+                    }
+                }
+            }
+
             if (pulse.recentlyAdded.isNotEmpty()) {
                 Text("RECENTLY ADDED", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Emerald)
                 BentoCard {
                     pulse.recentlyAdded.forEachIndexed { idx, item ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (normalizedJf.isNotBlank() && !item.id.isNullOrBlank()) {
+                                        Modifier.clickable { openJellyfinItem(item.id) }
+                                    } else Modifier
+                                )
+                                .padding(vertical = 2.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1085,7 +1194,20 @@ private fun JellyfinDetailsSheet(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(8.dp))
-                            Text(item.type, style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(item.type, style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                                if (normalizedJf.isNotBlank() && !item.id.isNullOrBlank()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OpenInNew,
+                                        contentDescription = "Open in Jellyfin",
+                                        tint = ObsidianTokens.Emerald,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
                         }
                         if (idx < pulse.recentlyAdded.lastIndex) Spacer(Modifier.height(6.dp))
                     }

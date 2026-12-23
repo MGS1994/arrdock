@@ -637,6 +637,13 @@ class ArrRepository(private val type: ServiceType) {
                         val seeders = obj["seeders"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
                         val leechers = obj["leechers"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
                         val rejected = obj["rejected"]?.jsonPrimitive?.booleanOrNull == true
+                        val customFormats = obj["customFormats"]?.jsonArray?.mapNotNull { cfEl ->
+                            cfEl.jsonObject["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        }.orEmpty()
+                        val customFormatScore = obj["customFormatScore"]?.jsonPrimitive?.intOrNull ?: 0
+                        val rejections = obj["rejections"]?.jsonArray?.mapNotNull { rEl ->
+                            rEl.jsonPrimitive.contentOrNull?.takeIf { it.isNotBlank() }
+                        }.orEmpty()
                         ReleaseCandidate(
                             guid = guid,
                             indexerId = indexerId,
@@ -646,9 +653,16 @@ class ArrRepository(private val type: ServiceType) {
                             sizeBytes = size,
                             seeders = seeders,
                             leechers = leechers,
-                            rejected = rejected
+                            rejected = rejected,
+                            customFormats = customFormats,
+                            customFormatScore = customFormatScore,
+                            rejections = rejections
                         )
-                    }.sortedWith(compareBy<ReleaseCandidate> { it.rejected }.thenByDescending { it.seeders ?: 0 })
+                    }.sortedWith(
+                        compareBy<ReleaseCandidate> { it.rejected }
+                            .thenByDescending { it.customFormatScore }
+                            .thenByDescending { it.seeders ?: 0 }
+                    )
                     ApiResult.Success(items, res.latencyMs)
                 }.getOrElse { ApiResult.Error("Failed to parse releases") }
                 is ApiResult.Error -> res

@@ -121,7 +121,9 @@ data class ServiceConfig(
     val username: String = "",
     val password: String = "",
     val enabled: Boolean = true,
-    val allowSelfSignedTls: Boolean = false
+    val allowSelfSignedTls: Boolean = false,
+    val instanceId: String = "default",
+    val displayName: String = ""
 ) {
     val isConfigured: Boolean
         get() = enabled && (baseUrl.isNotBlank() || remoteBaseUrl.isNotBlank()) && when (type) {
@@ -331,7 +333,10 @@ data class ReleaseCandidate(
     val sizeBytes: Long,
     val seeders: Int?,
     val leechers: Int?,
-    val rejected: Boolean
+    val rejected: Boolean,
+    val customFormats: List<String> = emptyList(),
+    val customFormatScore: Int = 0,
+    val rejections: List<String> = emptyList()
 )
 
 data class JellyfinSessionInfo(
@@ -386,9 +391,19 @@ data class TorrentDetails(
 )
 
 data class JellyfinRecentItem(
+    val id: String? = null,
     val name: String,
     val type: String,
     val year: Int?
+)
+
+data class JellyfinResumeItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val type: String,
+    val progress: Float? = null,
+    val isNextUp: Boolean = false
 )
 
 data class JellyfinPulse(
@@ -398,7 +413,8 @@ data class JellyfinPulse(
     val episodeCount: Int = 0,
     val nowPlaying: List<String> = emptyList(),
     val sessions: List<JellyfinSessionInfo> = emptyList(),
-    val recentlyAdded: List<JellyfinRecentItem> = emptyList()
+    val recentlyAdded: List<JellyfinRecentItem> = emptyList(),
+    val resumeItems: List<JellyfinResumeItem> = emptyList()
 )
 
 data class MediaSearchResult(

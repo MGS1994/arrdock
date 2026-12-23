@@ -2,6 +2,7 @@ package io.github.arrdock.data.jellyfin
 
 import io.github.arrdock.core.model.JellyfinPulse
 import io.github.arrdock.core.model.JellyfinRecentItem
+import io.github.arrdock.core.model.JellyfinResumeItem
 import io.github.arrdock.core.model.JellyfinSessionInfo
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
@@ -18,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 
 class JellyfinRepository {
     private val json = NetworkFactory.json
+    @Volatile private var cachedUserId: String? = null
 
     private fun get(config: ServiceConfig, path: String): ApiResult<String> {
         val candidates = config.candidateUrls()
@@ -37,7 +39,7 @@ class JellyfinRepository {
                     .url("$base$path")
                     .addHeader(
                         "Authorization",
-                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.4.1\", Token=\"${config.apiKey}\""
+                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"2.0.0\", Token=\"${config.apiKey}\""
                     )
                     .addHeader("X-Emby-Token", config.apiKey)
                     .get()
@@ -86,6 +88,20 @@ class JellyfinRepository {
         }
     }
 
+    private fun resolveUserId(config: ServiceConfig): String? {
+        cachedUserId?.takeIf { it.isNotBlank() }?.let { return it }
+        val res = get(config, "/Users")
+        if (res is ApiResult.Success) {
+            val users = runCatching { json.decodeFromString<List<JellyfinUserDto>>(res.data) }.getOrDefault(emptyList())
+            val firstId = users.firstOrNull { !it.id.isNullOrBlank() }?.id
+            if (!firstId.isNullOrBlank()) {
+                cachedUserId = firstId
+                return firstId
+            }
+        }
+        return null
+    }
+
     suspend fun getPulse(config: ServiceConfig): JellyfinPulse = withContext(Dispatchers.IO) {
         if (!config.isConfigured) return@withContext JellyfinPulse()
         val counts = when (val res = get(config, "/Items/Counts")) {
@@ -125,6 +141,7 @@ class JellyfinRepository {
             is ApiResult.Success -> runCatching {
                 json.decodeFromString<List<JellyfinLatestDto>>(res.data).map { item ->
                     JellyfinRecentItem(
+                        id = item.id,
                         name = buildString {
                             if (!item.seriesName.isNullOrBlank()) append("${item.seriesName} — ")
                             append(item.name.orEmpty())
@@ -136,6 +153,61 @@ class JellyfinRepository {
             }.getOrDefault(emptyList())
             is ApiResult.Error -> emptyList()
         }
+        val resumeList = mutableListOf<JellyfinResumeItem>()
+        val userId = resolveUserId(config)
+        if (!userId.isNullOrBlank()) {
+            when (val res = get(config, "/Users/$userId/Items/Resume?Limit=5&MediaTypes=Video")) {
+                is ApiResult.Success -> {
+                    val items = runCatching {
+                        json.decodeFromString<JellyfinItemsEnvelopeDto>(res.data).items
+                    }.getOrDefault(emptyList())
+                    items.forEach { itItem ->
+                        val itemId = itItem.id ?: return@forEach
+                        val title = itItem.seriesName?.takeIf { s -> s.isNotBlank() } ?: itItem.name.orEmpty().ifBlank { "Untitled" }
+                        val epCode = if (itItem.parentIndexNumber != null && itItem.indexNumber != null) {
+                            "S${itItem.parentIndexNumber}E${itItem.indexNumber.toString().padStart(2, '0')} • ${itItem.name.orEmpty()}"
+                        } else {
+                            itItem.type.orEmpty().ifBlank { "Resume" }
+                        }
+                        val pct = itItem.userData?.playedPercentage?.let { p -> (p / 100.0).toFloat().coerceIn(0f, 1f) }
+                        resumeList += JellyfinResumeItem(
+                            id = itemId,
+                            title = title,
+                            subtitle = epCode.trim(),
+                            type = itItem.type.orEmpty().ifBlank { "Video" },
+                            progress = pct,
+                            isNextUp = false
+                        )
+                    }
+                }
+                is ApiResult.Error -> Unit
+            }
+            if (resumeList.size < 6) {
+                when (val res = get(config, "/Shows/NextUp?UserId=$userId&Limit=4")) {
+                    is ApiResult.Success -> {
+                        val items = runCatching {
+                            json.decodeFromString<JellyfinItemsEnvelopeDto>(res.data).items
+                        }.getOrDefault(emptyList())
+                        items.forEach { itItem ->
+                            val itemId = itItem.id ?: return@forEach
+                            if (resumeList.any { r -> r.id == itemId }) return@forEach
+                            val epLabel = if (itItem.parentIndexNumber != null && itItem.indexNumber != null) {
+                                "Next • S${itItem.parentIndexNumber}E${itItem.indexNumber.toString().padStart(2, '0')}"
+                            } else "Next Up"
+                            resumeList += JellyfinResumeItem(
+                                id = itemId,
+                                title = itItem.seriesName?.takeIf { s -> s.isNotBlank() } ?: itItem.name.orEmpty().ifBlank { "Untitled" },
+                                subtitle = "$epLabel — ${itItem.name.orEmpty()}".trim(),
+                                type = itItem.type.orEmpty().ifBlank { "Episode" },
+                                progress = null,
+                                isNextUp = true
+                            )
+                        }
+                    }
+                    is ApiResult.Error -> Unit
+                }
+            }
+        }
         JellyfinPulse(
             activeStreams = activeSessions.size,
             movieCount = counts?.movieCount ?: 0,
@@ -143,7 +215,8 @@ class JellyfinRepository {
             episodeCount = counts?.episodeCount ?: 0,
             nowPlaying = activeSessions.map { it.title }.take(3),
             sessions = activeSessions,
-            recentlyAdded = latest
+            recentlyAdded = latest,
+            resumeItems = resumeList.take(8)
         )
     }
 
@@ -188,7 +261,7 @@ class JellyfinRepository {
                     .url("$base$path")
                     .addHeader(
                         "Authorization",
-                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"1.8.0\", Token=\"${config.apiKey}\""
+                        "MediaBrowser Client=\"ArrDock\", Device=\"Android\", DeviceId=\"arrdock-android\", Version=\"2.0.0\", Token=\"${config.apiKey}\""
                     )
                     .addHeader("X-Emby-Token", config.apiKey)
                     .post(body)
@@ -208,7 +281,34 @@ class JellyfinRepository {
     }
 
     @Serializable
+    private data class JellyfinUserDto(
+        @SerialName("Id") val id: String? = null
+    )
+
+    @Serializable
+    private data class JellyfinItemsEnvelopeDto(
+        @SerialName("Items") val items: List<JellyfinResumeDto> = emptyList()
+    )
+
+    @Serializable
+    private data class JellyfinUserDataDto(
+        @SerialName("PlayedPercentage") val playedPercentage: Double? = null
+    )
+
+    @Serializable
+    private data class JellyfinResumeDto(
+        @SerialName("Id") val id: String? = null,
+        @SerialName("Name") val name: String? = null,
+        @SerialName("SeriesName") val seriesName: String? = null,
+        @SerialName("Type") val type: String? = null,
+        @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
+        @SerialName("IndexNumber") val indexNumber: Int? = null,
+        @SerialName("UserData") val userData: JellyfinUserDataDto? = null
+    )
+
+    @Serializable
     private data class JellyfinLatestDto(
+        @SerialName("Id") val id: String? = null,
         @SerialName("Name") val name: String? = null,
         @SerialName("SeriesName") val seriesName: String? = null,
         @SerialName("Type") val type: String? = null,
