@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.arrdock.ArrDockApp
+import io.github.arrdock.core.cache.ColdStartCache
 import io.github.arrdock.core.media.PosterLoader
 import io.github.arrdock.core.model.AccentTheme
 import io.github.arrdock.core.model.ActivityStatus
@@ -127,19 +128,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var releasesSource: ServiceType = ServiceType.SONARR
 
-    // Initialize immediately with configured service flags & loading=true so cold start never flashes "Off".
+    // Initialize immediately from non-secret local UI cache with configured services marked loading=true.
     private val _snapshot = MutableStateFlow(
-        CockpitSnapshot(
-            health = ServiceType.entries.associateWith { type ->
-                val cfg = container.credentialStore.getConfig(type)
-                ServiceHealth(
-                    type = type,
-                    configured = cfg.isConfigured,
-                    online = false,
-                    loading = cfg.isConfigured
-                )
-            }
-        )
+        ColdStartCache.load(application, container.credentialStore.configs.value)
     )
     val snapshot: StateFlow<CockpitSnapshot> = _snapshot.asStateFlow()
 
@@ -271,6 +262,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // Ignore stale responses if a newer refresh was triggered while this was in flight.
                 if (gen >= refreshGeneration.get()) {
                     _snapshot.value = next
+                    ColdStartCache.save(getApplication(), next)
                     _downHistory.value = (_downHistory.value + next.transfer.dlSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
                     _upHistory.value = (_upHistory.value + next.transfer.ulSpeedBytesPerSec).takeLast(MAX_SPARKLINE_SAMPLES)
                     if (localAlertsEnabled.value) {
@@ -970,6 +962,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun wipeAllData() {
         container.credentialStore.clearAll()
+        ColdStartCache.clear(getApplication())
         _snapshot.value = CockpitSnapshot()
         _downHistory.value = emptyList()
         _upHistory.value = emptyList()
@@ -1103,70 +1096,114 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _activities.value = _activities.value.filterNot { it.id == id }
     }
 
-    private fun runWithActivity(
+    private fun runWithTrackedCommand(
         label: String,
         detail: String,
         service: ServiceType,
-        block: suspend () -> ApiResult<Unit>
+        block: suspend () -> ApiResult<Int?>
     ) {
         val id = activityIdGen.getAndIncrement()
         val running = BackgroundActivity(
             id = id,
             label = label,
-            detail = detail,
+            detail = "$detail • Sending…",
             status = ActivityStatus.RUNNING,
             service = service
         )
         _activities.value = (listOf(running) + _activities.value).take(4)
         viewModelScope.launch {
             val res = block()
-            val finalStatus = if (res is ApiResult.Success) ActivityStatus.DONE else ActivityStatus.ERROR
-            val finalDetail = when (res) {
-                is ApiResult.Success -> "$detail • Sent to ${service.label}"
-                is ApiResult.Error -> res.message
+            when (res) {
+                is ApiResult.Error -> {
+                    _activities.value = _activities.value.map {
+                        if (it.id == id) it.copy(status = ActivityStatus.ERROR, detail = res.message) else it
+                    }
+                    _libraryStatus.value = res.message
+                }
+                is ApiResult.Success -> {
+                    val cmdId = res.data
+                    var finalStatus = ActivityStatus.DONE
+                    var finalDetail = "$detail • Sent to ${service.label}"
+                    if (cmdId != null && (service == ServiceType.SONARR || service == ServiceType.RADARR)) {
+                        val repo = if (service == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+                        val cfg = container.credentialStore.getConfig(service)
+                        var resolved = false
+                        var attempt = 0
+                        while (attempt < 30 && !resolved) {
+                            attempt++
+                            delay(1500L)
+                            when (val poll = repo.getCommandStatus(cfg, cmdId)) {
+                                is ApiResult.Success -> {
+                                    val st = poll.data
+                                    if (st.isCompleted) {
+                                        finalStatus = ActivityStatus.DONE
+                                        finalDetail = "$detail • Completed"
+                                        resolved = true
+                                    } else if (st.isFailed) {
+                                        finalStatus = ActivityStatus.ERROR
+                                        finalDetail = st.message ?: "$detail • ${st.status.replaceFirstChar { c -> c.uppercase() }}"
+                                        resolved = true
+                                    } else {
+                                        val phase = st.status.replaceFirstChar { c -> c.uppercase() }
+                                        _activities.value = _activities.value.map {
+                                            if (it.id == id) it.copy(detail = "$detail • $phase…") else it
+                                        }
+                                    }
+                                }
+                                is ApiResult.Error -> {
+                                    // Keep polling quietly on transient hiccups
+                                }
+                            }
+                        }
+                        if (!resolved) {
+                            finalStatus = ActivityStatus.DONE
+                            finalDetail = "$detail • Running on ${service.label}"
+                        }
+                    }
+                    _activities.value = _activities.value.map {
+                        if (it.id == id) it.copy(status = finalStatus, detail = finalDetail) else it
+                    }
+                    _libraryStatus.value = if (finalStatus == ActivityStatus.DONE) "$label: $detail" else finalDetail
+                }
             }
-            _activities.value = _activities.value.map {
-                if (it.id == id) it.copy(status = finalStatus, detail = finalDetail) else it
-            }
-            _libraryStatus.value = if (res is ApiResult.Success) "$label: $detail" else finalDetail
             delay(4500L)
             _activities.value = _activities.value.filterNot { it.id == id }
         }
     }
 
     fun triggerRssSync(source: ServiceType) {
-        runWithActivity("RSS Sync", source.label, source) {
+        runWithTrackedCommand("RSS Sync", source.label, source) {
             val repo = if (source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
             val cfg = container.credentialStore.getConfig(source)
-            repo.triggerRssSync(cfg)
+            repo.triggerRssSyncTracked(cfg)
         }
     }
 
     fun triggerRenameSeries(series: LibrarySeries) {
-        runWithActivity("Renaming Files", series.title, ServiceType.SONARR) {
+        runWithTrackedCommand("Renaming Files", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            container.sonarrRepository.triggerRenameSeries(cfg, series.id)
+            container.sonarrRepository.triggerRenameSeriesTracked(cfg, series.id)
         }
     }
 
     fun triggerRenameMovie(movie: LibraryMovie) {
-        runWithActivity("Renaming Files", movie.title, ServiceType.RADARR) {
+        runWithTrackedCommand("Renaming Files", movie.title, ServiceType.RADARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
-            container.radarrRepository.triggerRenameMovie(cfg, movie.id)
+            container.radarrRepository.triggerRenameMovieTracked(cfg, movie.id)
         }
     }
 
     fun triggerRescanSeries(series: LibrarySeries) {
-        runWithActivity("Scanning Files", series.title, ServiceType.SONARR) {
+        runWithTrackedCommand("Scanning Files", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
-            container.sonarrRepository.triggerRescanSeries(cfg, series.id)
+            container.sonarrRepository.triggerRescanSeriesTracked(cfg, series.id)
         }
     }
 
     fun triggerRescanMovie(movie: LibraryMovie) {
-        runWithActivity("Scanning Files", movie.title, ServiceType.RADARR) {
+        runWithTrackedCommand("Scanning Files", movie.title, ServiceType.RADARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.RADARR)
-            container.radarrRepository.triggerRescanMovie(cfg, movie.id)
+            container.radarrRepository.triggerRescanMovieTracked(cfg, movie.id)
         }
     }
 

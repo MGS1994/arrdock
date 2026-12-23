@@ -1,0 +1,4 @@
+- Real Command Polling for BackgroundActivityBanner: polls /api/v3/command/{id} on Sonarr/Radarr until completed or failed, showing live Queued/Started/Completed/Failed states
+- True 0ms Cold-Start UI Cache: persists a tiny non-secret snapshot locally (last speeds, disk %, top 8 active torrents, Jellyfin stream/library counts, Prowlarr health — zero API keys or URLs) for instant stats on reopen
+- Wipes the UI cache cleanly when "Wipe All Data" is used
+- Bumped GitHub Actions (checkout@v5, setup-gradle@v6, upload-artifact@v6, action-gh-release@v3) to Node.js 24 to clear Node 20 deprecation warnings

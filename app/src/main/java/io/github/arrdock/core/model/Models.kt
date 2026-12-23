@@ -86,6 +86,18 @@ data class BackgroundActivity(
     val service: ServiceType? = null
 )
 
+data class ArrCommandStatus(
+    val id: Int,
+    val status: String,
+    val message: String? = null
+) {
+    val isCompleted: Boolean get() = status.equals("completed", ignoreCase = true)
+    val isFailed: Boolean
+        get() = status.equals("failed", ignoreCase = true) ||
+            status.equals("aborted", ignoreCase = true) ||
+            status.equals("orphaned", ignoreCase = true)
+}
+
 enum class SeriesMonitorMode(val apiValue: String, val label: String) {
     ALL("all", "All Episodes"),
     FUTURE("future", "Future Episodes"),

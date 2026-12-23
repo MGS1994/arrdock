@@ -20,7 +20,7 @@
 
 **ArrDock** brings the core controls of a self-hosted media stack into one lightweight (~2.45 MB R8-minified), dark-mode Android cockpit — crafted in an **Obsidian Bento** design language (`#07090F` deep canvas, frosted translucent cards, cyan/emerald accents, and tabular numerals so live stats never jitter).
 
-## Features (`v1.9.2`)
+## Features (`v1.9.3`)
 
 ### Obsidian Bento 2.0 Cockpit
 - **Unified Hero Command Card** — Live ↓/↑ speeds, rolling 30-sample sparkline, 1-tap **Pause/Play All** & **Alt-Speed (Turtle Mode)** pills, and an embedded 4-service live latency strip.

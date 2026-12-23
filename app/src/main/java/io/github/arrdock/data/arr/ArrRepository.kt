@@ -1,5 +1,6 @@
 package io.github.arrdock.data.arr
 
+import io.github.arrdock.core.model.ArrCommandStatus
 import io.github.arrdock.core.model.ArrQueueWarning
 import io.github.arrdock.core.model.ArrTag
 import io.github.arrdock.core.model.CalendarEntry
@@ -31,6 +32,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -795,6 +797,33 @@ class ArrRepository(private val type: ServiceType) {
             put("movieId", movieId)
         })
 
+    suspend fun triggerRssSyncTracked(config: ServiceConfig): ApiResult<Int?> =
+        postCommandForId(config, buildJsonObject { put("name", "RssSync") })
+
+    suspend fun triggerRenameSeriesTracked(config: ServiceConfig, seriesId: Int): ApiResult<Int?> =
+        postCommandForId(config, buildJsonObject {
+            put("name", "RenameSeries")
+            put("seriesIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(seriesId))))
+        })
+
+    suspend fun triggerRenameMovieTracked(config: ServiceConfig, movieId: Int): ApiResult<Int?> =
+        postCommandForId(config, buildJsonObject {
+            put("name", "RenameMovie")
+            put("movieIds", JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive(movieId))))
+        })
+
+    suspend fun triggerRescanSeriesTracked(config: ServiceConfig, seriesId: Int): ApiResult<Int?> =
+        postCommandForId(config, buildJsonObject {
+            put("name", "RescanSeries")
+            put("seriesId", seriesId)
+        })
+
+    suspend fun triggerRescanMovieTracked(config: ServiceConfig, movieId: Int): ApiResult<Int?> =
+        postCommandForId(config, buildJsonObject {
+            put("name", "RescanMovie")
+            put("movieId", movieId)
+        })
+
     suspend fun triggerBatchEpisodeSearch(config: ServiceConfig, episodeIds: List<Int>): ApiResult<Unit> =
         postCommand(config, buildJsonObject {
             put("name", "EpisodeSearch")
@@ -921,6 +950,33 @@ class ArrRepository(private val type: ServiceType) {
         withContext(Dispatchers.IO) {
             when (val res = post(config, "/api/v3/command", payload.toString())) {
                 is ApiResult.Success -> ApiResult.Success(Unit)
+                is ApiResult.Error -> res
+            }
+        }
+
+    private suspend fun postCommandForId(config: ServiceConfig, payload: JsonObject): ApiResult<Int?> =
+        withContext(Dispatchers.IO) {
+            when (val res = post(config, "/api/v3/command", payload.toString())) {
+                is ApiResult.Success -> {
+                    val cmdId = runCatching {
+                        json.parseToJsonElement(res.data).jsonObject["id"]?.jsonPrimitive?.intOrNull
+                    }.getOrNull()
+                    ApiResult.Success(cmdId)
+                }
+                is ApiResult.Error -> res
+            }
+        }
+
+    suspend fun getCommandStatus(config: ServiceConfig, commandId: Int): ApiResult<ArrCommandStatus> =
+        withContext(Dispatchers.IO) {
+            if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
+            when (val res = get(config, "/api/v3/command/$commandId")) {
+                is ApiResult.Success -> runCatching {
+                    val obj = json.parseToJsonElement(res.data).jsonObject
+                    val status = obj["status"]?.jsonPrimitive?.contentOrNull ?: "queued"
+                    val message = obj["message"]?.jsonPrimitive?.contentOrNull
+                    ApiResult.Success(ArrCommandStatus(id = commandId, status = status, message = message))
+                }.getOrElse { ApiResult.Error(it.message ?: "Failed to parse command status") }
                 is ApiResult.Error -> res
             }
         }
