@@ -220,6 +220,32 @@ class JellyfinRepository {
         )
     }
 
+    suspend fun resolveItemId(
+        config: ServiceConfig,
+        title: String,
+        isMovie: Boolean?
+    ): String? = withContext(Dispatchers.IO) {
+        if (!config.isConfigured || title.isBlank()) return@withContext null
+        val encoded = java.net.URLEncoder.encode(title.trim(), Charsets.UTF_8.name())
+        val typeParam = when (isMovie) {
+            true -> "&IncludeItemTypes=Movie"
+            false -> "&IncludeItemTypes=Series"
+            null -> "&IncludeItemTypes=Movie,Series"
+        }
+        val res = get(config, "/Items?SearchTerm=$encoded$typeParam&Recursive=true&Limit=5")
+        if (res is ApiResult.Success) {
+            val items = runCatching {
+                json.decodeFromString<JellyfinItemsEnvelopeDto>(res.data).items
+            }.getOrDefault(emptyList())
+            val exact = items.firstOrNull {
+                it.name.equals(title.trim(), ignoreCase = true) && !it.id.isNullOrBlank()
+            }
+            (exact ?: items.firstOrNull { !it.id.isNullOrBlank() })?.id
+        } else {
+            null
+        }
+    }
+
     suspend fun scanLibrary(config: ServiceConfig): ApiResult<Unit> =
         postSessionOrLibrary(config, "/Library/Refresh")
 

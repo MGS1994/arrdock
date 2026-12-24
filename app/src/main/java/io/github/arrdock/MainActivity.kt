@@ -79,6 +79,8 @@ import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.ObsidianTheme
 import io.github.arrdock.core.design.ObsidianTokens
+import io.github.arrdock.core.media.JellyfinClientPickerSheet
+import io.github.arrdock.core.media.JellyfinLauncher
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.ui.MainViewModel
@@ -258,6 +260,7 @@ private fun ArrDockRoot(
     val appLockEnabled by vm.appLockEnabled.collectAsStateWithLifecycle()
     var isUnlocked by remember { mutableStateOf(!appLockEnabled) }
     var isForeground by remember { mutableStateOf(true) }
+    var suppressNextLock by remember { mutableStateOf(false) }
     var lockError by remember { mutableStateOf<String?>(null) }
 
     // Pause polling on ON_STOP and re-lock when App Lock is enabled.
@@ -266,12 +269,13 @@ private fun ArrDockRoot(
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     isForeground = true
+                    suppressNextLock = false
                     if (!appLockEnabled) isUnlocked = true
                     vm.setAppLifecycleActive(foreground = true, unlocked = isUnlocked)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isForeground = false
-                    if (appLockEnabled) isUnlocked = false
+                    if (appLockEnabled && !suppressNextLock) isUnlocked = false
                     vm.setAppLifecycleActive(foreground = false, unlocked = isUnlocked)
                 }
                 else -> Unit
@@ -376,6 +380,9 @@ private fun ArrDockRoot(
     val queueSwipeRight by vm.queueSwipeRight.collectAsStateWithLifecycle()
     val freeSpacePauseGb by vm.freeSpacePauseGb.collectAsStateWithLifecycle()
     val freeSpaceUseAltSpeed by vm.freeSpaceUseAltSpeed.collectAsStateWithLifecycle()
+    val defaultJellyfinPackage by vm.defaultJellyfinPackage.collectAsStateWithLifecycle()
+    val pendingJellyfinUrl by vm.pendingJellyfinUrl.collectAsStateWithLifecycle()
+    var showJellyfinPickerForUrl by remember { mutableStateOf<String?>(null) }
     val cockpitCardOrder by vm.cockpitCardOrder.collectAsStateWithLifecycle()
     val hiddenCockpitCards by vm.hiddenCockpitCards.collectAsStateWithLifecycle()
     val monthCalendar by vm.monthCalendar.collectAsStateWithLifecycle()
@@ -415,6 +422,27 @@ private fun ArrDockRoot(
         if (!msg.isNullOrBlank()) {
             snackbarHostState.showSnackbar(msg)
             vm.clearErrorMessage()
+        }
+    }
+
+    LaunchedEffect(pendingJellyfinUrl, defaultJellyfinPackage) {
+        val targetUrl = pendingJellyfinUrl ?: return@LaunchedEffect
+        if (defaultJellyfinPackage == JellyfinLauncher.PREF_ASK) {
+            showJellyfinPickerForUrl = targetUrl
+            vm.consumePendingJellyfinUrl()
+        } else {
+            suppressNextLock = true
+            JellyfinLauncher.open(context, targetUrl, defaultJellyfinPackage)
+                .onSuccess { notice ->
+                    if (!notice.isNullOrBlank()) vm.notifyMessage(notice)
+                }
+                .onFailure {
+                    // Saved app missing or failed -> re-open picker so user isn't stuck
+                    suppressNextLock = false
+                    showJellyfinPickerForUrl = targetUrl
+                    vm.notifyMessage("Couldn't open saved Jellyfin client — pick another app.")
+                }
+            vm.consumePendingJellyfinUrl()
         }
     }
 
@@ -477,6 +505,7 @@ private fun ArrDockRoot(
                         isManualRefreshing = isManualRefreshing,
                         refreshConfirm = refreshConfirm,
                         jellyfinBaseUrl = jellyfinBaseUrl,
+                        onOpenJellyfin = vm::requestOpenJellyfin,
                         cardOrder = cockpitCardOrder,
                         hiddenCards = hiddenCockpitCards,
                         monthCalendar = monthCalendar,
@@ -540,6 +569,7 @@ private fun ArrDockRoot(
                     sonarrConfig = configs[ServiceType.SONARR] ?: ServiceConfig(type = ServiceType.SONARR),
                     radarrConfig = configs[ServiceType.RADARR] ?: ServiceConfig(type = ServiceType.RADARR),
                     jellyfinBaseUrl = jellyfinBaseUrl,
+                    onOpenJellyfin = vm::requestOpenJellyfin,
                     seriesList = seriesList,
                     moviesList = moviesList,
                 sonarrTags = sonarrTags,
@@ -627,6 +657,8 @@ private fun ArrDockRoot(
                 queueSwipeRight = queueSwipeRight,
                 freeSpacePauseGb = freeSpacePauseGb,
                 freeSpaceUseAltSpeed = freeSpaceUseAltSpeed,
+                defaultJellyfinPackage = defaultJellyfinPackage,
+                jellyfinBaseUrl = jellyfinBaseUrl,
                 cockpitCardOrder = cockpitCardOrder,
                 hiddenCockpitCards = hiddenCockpitCards,
                 updateInfo = updateInfo,
@@ -651,12 +683,17 @@ private fun ArrDockRoot(
                 onSetQueueSwipeRight = vm::setQueueSwipeRight,
                 onSetFreeSpacePauseGb = vm::setFreeSpacePauseGb,
                 onSetFreeSpaceUseAltSpeed = vm::setFreeSpaceUseAltSpeed,
+                onSetDefaultJellyfinPackage = vm::setDefaultJellyfinPackage,
                 onMoveCockpitCard = vm::moveCockpitCard,
                 onToggleCockpitCardHidden = vm::toggleCockpitCardHidden,
                 onCheckUpdate = vm::checkForUpdate,
                 onInstallUpdate = vm::installUpdate,
                 onExportConfig = vm::exportConfigJson,
+                onExportConfigAsync = vm::exportConfigJsonAsync,
                 onImportConfig = vm::importConfigJson,
+                onSetBackupStatus = vm::setBackupStatus,
+                onSuppressNextLock = { suppressNextLock = true },
+                onNotifyMessage = vm::notifyMessage,
                 onClearPosterCache = vm::clearPosterCache,
                 onWipeAllData = vm::wipeAllData,
                 focusService = focusService,
@@ -666,6 +703,33 @@ private fun ArrDockRoot(
             }
         }
         }
+    }
+
+    showJellyfinPickerForUrl?.let { targetUrl ->
+        JellyfinClientPickerSheet(
+            title = "Open Jellyfin with…",
+            subtitle = "Pick a native Jellyfin app (Official Jellyfin, Afinity, NotJustFin) or your browser.",
+            currentDefault = defaultJellyfinPackage,
+            sampleUrl = targetUrl,
+            showAskOption = false,
+            defaultRemember = true,
+            onSelect = { pkg, rememberDefault ->
+                if (rememberDefault) {
+                    vm.setDefaultJellyfinPackage(pkg)
+                }
+                suppressNextLock = true
+                JellyfinLauncher.open(context, targetUrl, pkg)
+                    .onSuccess { notice ->
+                        if (!notice.isNullOrBlank()) vm.notifyMessage(notice)
+                    }
+                    .onFailure { err ->
+                        suppressNextLock = false
+                        vm.notifyMessage(err.message ?: "Failed to open Jellyfin client")
+                    }
+                showJellyfinPickerForUrl = null
+            },
+            onDismiss = { showJellyfinPickerForUrl = null }
+        )
     }
 
     if (showCommandPalette) {

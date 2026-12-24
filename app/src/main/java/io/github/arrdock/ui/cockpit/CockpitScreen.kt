@@ -89,6 +89,7 @@ fun CockpitScreen(
     isManualRefreshing: Boolean,
     refreshConfirm: String? = null,
     jellyfinBaseUrl: String = "",
+    onOpenJellyfin: (itemId: String?, title: String?, isMovie: Boolean?) -> Unit = { _, _, _ -> },
     cardOrder: List<CockpitCardId> = CockpitCardId.entries.toList(),
     hiddenCards: Set<CockpitCardId> = emptySet(),
     monthCalendar: List<CalendarEntry> = emptyList(),
@@ -1014,6 +1015,7 @@ fun CockpitScreen(
         JellyfinDetailsSheet(
             pulse = snapshot.jellyfinPulse,
             jellyfinBaseUrl = jellyfinBaseUrl,
+            onOpenJellyfin = { itemId -> onOpenJellyfin(itemId, null, null) },
             onScanLibrary = {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onScanJellyfin()
@@ -1043,23 +1045,16 @@ fun CockpitScreen(
 private fun JellyfinDetailsSheet(
     pulse: JellyfinPulse,
     jellyfinBaseUrl: String = "",
+    onOpenJellyfin: (String?) -> Unit = {},
     onScanLibrary: () -> Unit,
     onControlSession: (String, Boolean) -> Unit,
     onSendMessage: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val normalizedJf = remember(jellyfinBaseUrl) { jellyfinBaseUrl.trim().trimEnd('/') }
     fun openJellyfinItem(itemId: String?) {
         if (normalizedJf.isBlank()) return
-        val targetUrl = if (!itemId.isNullOrBlank()) {
-            "$normalizedJf/web/index.html#!/details?id=$itemId"
-        } else {
-            "$normalizedJf/web/index.html"
-        }
-        runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-        }
+        onOpenJellyfin(itemId)
     }
     var messageTargetSessionId by remember { mutableStateOf<String?>(null) }
     var messageText by remember { mutableStateOf("") }

@@ -2,6 +2,7 @@ package io.github.arrdock.core.security
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.annotation.Keep
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import io.github.arrdock.core.model.AccentTheme
@@ -18,8 +19,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.security.KeyStore
 
+@Keep
 @Serializable
-private data class BackupPayload(
+internal data class BackupPayload(
     val version: Int = 1,
     val pollingIntervalSeconds: Int = 5,
     val services: List<ServiceConfig> = emptyList()
@@ -38,6 +40,7 @@ interface CredentialStore {
     val queueSwipeRight: StateFlow<QueueSwipeAction>
     val freeSpacePauseGb: StateFlow<Int>
     val freeSpaceUseAltSpeed: StateFlow<Boolean>
+    val defaultJellyfinPackage: StateFlow<String>
     val cockpitCardOrder: StateFlow<List<CockpitCardId>>
     val hiddenCockpitCards: StateFlow<Set<CockpitCardId>>
 
@@ -54,6 +57,7 @@ interface CredentialStore {
     fun setQueueSwipeRight(action: QueueSwipeAction)
     fun setFreeSpacePauseGb(gb: Int)
     fun setFreeSpaceUseAltSpeed(useAltSpeed: Boolean)
+    fun setDefaultJellyfinPackage(packageName: String)
     fun setCockpitCardOrder(order: List<CockpitCardId>)
     fun setCockpitCardHidden(card: CockpitCardId, hidden: Boolean)
     fun exportJson(passphrase: String? = null): String
@@ -122,6 +126,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
 
     private val _freeSpaceUseAltSpeed = MutableStateFlow(prefs.getBoolean(KEY_FREE_SPACE_ALT_SPEED, true))
     override val freeSpaceUseAltSpeed: StateFlow<Boolean> = _freeSpaceUseAltSpeed.asStateFlow()
+
+    private val _defaultJellyfinPackage = MutableStateFlow(prefs.getString(KEY_JELLYFIN_CLIENT_PKG, "") ?: "")
+    override val defaultJellyfinPackage: StateFlow<String> = _defaultJellyfinPackage.asStateFlow()
 
     private val _cockpitCardOrder = MutableStateFlow(loadCardOrder())
     override val cockpitCardOrder: StateFlow<List<CockpitCardId>> = _cockpitCardOrder.asStateFlow()
@@ -196,6 +203,12 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _freeSpaceUseAltSpeed.value = useAltSpeed
     }
 
+    override fun setDefaultJellyfinPackage(packageName: String) {
+        val cleaned = packageName.trim()
+        prefs.edit().putString(KEY_JELLYFIN_CLIENT_PKG, cleaned).commit()
+        _defaultJellyfinPackage.value = cleaned
+    }
+
     override fun setCockpitCardOrder(order: List<CockpitCardId>) {
         val normalized = (order + CockpitCardId.entries).distinct()
         prefs.edit().putString(KEY_COCKPIT_ORDER, normalized.joinToString(",") { it.name }).commit()
@@ -264,6 +277,8 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _queueSwipeRight.value = QueueSwipeAction.PAUSE_RESUME
         _freeSpacePauseGb.value = 0
         _freeSpaceUseAltSpeed.value = true
+        _defaultJellyfinPackage.value = ""
+        _oledPureBlack.value = false
         _cockpitCardOrder.value = CockpitCardId.entries.toList()
         _hiddenCockpitCards.value = emptySet()
     }
@@ -309,6 +324,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_SWIPE_RIGHT = "queue_swipe_right"
         private const val KEY_FREE_SPACE_GB = "free_space_pause_gb"
         private const val KEY_FREE_SPACE_ALT_SPEED = "free_space_use_alt_speed"
+        private const val KEY_JELLYFIN_CLIENT_PKG = "default_jellyfin_package"
         private const val KEY_COCKPIT_ORDER = "cockpit_card_order"
         private const val KEY_COCKPIT_HIDDEN = "cockpit_card_hidden"
 

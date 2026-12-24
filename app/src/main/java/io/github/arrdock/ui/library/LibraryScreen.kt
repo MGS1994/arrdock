@@ -135,6 +135,7 @@ fun LibraryScreen(
     sonarrConfig: ServiceConfig,
     radarrConfig: ServiceConfig,
     jellyfinBaseUrl: String = "",
+    onOpenJellyfin: (itemId: String?, title: String?, isMovie: Boolean?) -> Unit = { _, _, _ -> },
     seriesList: List<LibrarySeries>,
     moviesList: List<LibraryMovie>,
     sonarrTags: List<ArrTag> = emptyList(),
@@ -841,6 +842,7 @@ fun LibraryScreen(
             apiKey = sonarrConfig.apiKey,
             allowSelfSignedTls = sonarrConfig.allowSelfSignedTls,
             jellyfinBaseUrl = jellyfinBaseUrl,
+            onOpenJellyfin = { onOpenJellyfin(null, series.title, false) },
             seasonEpisodes = seasonEpisodes,
             episodeQueueMap = episodeQueueMap,
             loadingSeasonKey = loadingSeasonKey,
@@ -874,6 +876,7 @@ fun LibraryScreen(
             apiKey = radarrConfig.apiKey,
             allowSelfSignedTls = radarrConfig.allowSelfSignedTls,
             jellyfinBaseUrl = jellyfinBaseUrl,
+            onOpenJellyfin = { onOpenJellyfin(null, movie.title, true) },
             activities = activities,
             onDismissActivity = onDismissActivity,
             onDismiss = { selectedMovie = null },
@@ -1466,6 +1469,7 @@ private fun SeriesDetailsSheet(
     apiKey: String?,
     allowSelfSignedTls: Boolean,
     jellyfinBaseUrl: String = "",
+    onOpenJellyfin: () -> Unit = {},
     seasonEpisodes: Map<String, List<SeriesEpisode>>,
     episodeQueueMap: Map<Int, LiveQueueItem> = emptyMap(),
     loadingSeasonKey: String?,
@@ -1580,12 +1584,7 @@ private fun SeriesDetailsSheet(
             if (normalizedJf.isNotBlank()) {
                 item {
                     Surface(
-                        onClick = {
-                            val q = Uri.encode(series.title)
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$normalizedJf/web/index.html#!/search.html?query=$q")))
-                            }
-                        },
+                        onClick = onOpenJellyfin,
                         shape = RoundedCornerShape(10.dp),
                         color = ObsidianTokens.VioletDim,
                         border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.4f)),
@@ -1833,6 +1832,7 @@ private fun MovieDetailsSheet(
     apiKey: String?,
     allowSelfSignedTls: Boolean,
     jellyfinBaseUrl: String = "",
+    onOpenJellyfin: () -> Unit = {},
     activities: List<io.github.arrdock.core.model.BackgroundActivity> = emptyList(),
     onDismissActivity: (Long) -> Unit = {},
     onDismiss: () -> Unit,
@@ -1930,12 +1930,7 @@ private fun MovieDetailsSheet(
 
             if (normalizedJf.isNotBlank()) {
                 Surface(
-                    onClick = {
-                        val q = Uri.encode(movie.title)
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$normalizedJf/web/index.html#!/search.html?query=$q")))
-                        }
-                    },
+                    onClick = onOpenJellyfin,
                     shape = RoundedCornerShape(10.dp),
                     color = ObsidianTokens.VioletDim,
                     border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.4f)),

@@ -1,6 +1,7 @@
 package io.github.arrdock.core.security
 
 import android.util.Base64
+import androidx.annotation.Keep
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -11,8 +12,9 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
+@Keep
 @Serializable
-private data class EncryptedBackupEnvelope(
+internal data class EncryptedBackupEnvelope(
     val encrypted: Boolean = true,
     val salt: String,
     val iv: String,

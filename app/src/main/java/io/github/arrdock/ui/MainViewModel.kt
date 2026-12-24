@@ -54,9 +54,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val queueSwipeRight: StateFlow<QueueSwipeAction> = container.credentialStore.queueSwipeRight
     val freeSpacePauseGb: StateFlow<Int> = container.credentialStore.freeSpacePauseGb
     val freeSpaceUseAltSpeed: StateFlow<Boolean> = container.credentialStore.freeSpaceUseAltSpeed
+    val defaultJellyfinPackage: StateFlow<String> = container.credentialStore.defaultJellyfinPackage
     val cockpitCardOrder: StateFlow<List<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.cockpitCardOrder
     val hiddenCockpitCards: StateFlow<Set<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.hiddenCockpitCards
     val posterLoader: PosterLoader = container.posterLoader
+
+    private val _pendingJellyfinUrl = MutableStateFlow<String?>(null)
+    val pendingJellyfinUrl: StateFlow<String?> = _pendingJellyfinUrl.asStateFlow()
 
     private val _prowlarrResults = MutableStateFlow<List<io.github.arrdock.core.model.ProwlarrSearchResult>>(emptyList())
     val prowlarrResults: StateFlow<List<io.github.arrdock.core.model.ProwlarrSearchResult>> = _prowlarrResults.asStateFlow()
@@ -942,20 +946,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setDefaultJellyfinPackage(packageName: String) {
+        container.credentialStore.setDefaultJellyfinPackage(packageName)
+    }
+
+    fun requestOpenJellyfin(itemId: String? = null, title: String? = null, isMovie: Boolean? = null) {
+        val jfConfig = configs.value[ServiceType.JELLYFIN] ?: return
+        val baseUrl = jfConfig.normalizedBaseUrl()
+        if (baseUrl.isBlank()) {
+            _errorMessage.value = "Jellyfin is not configured."
+            return
+        }
+        if (!itemId.isNullOrBlank()) {
+            _pendingJellyfinUrl.value = io.github.arrdock.core.media.JellyfinLauncher.buildTargetUrl(baseUrl, itemId = itemId)
+            return
+        }
+        if (title.isNullOrBlank()) {
+            _pendingJellyfinUrl.value = io.github.arrdock.core.media.JellyfinLauncher.buildTargetUrl(baseUrl)
+            return
+        }
+        viewModelScope.launch {
+            val resolvedId = kotlinx.coroutines.withTimeoutOrNull(1800L) {
+                runCatching { container.jellyfinRepository.resolveItemId(jfConfig, title, isMovie) }.getOrNull()
+            }
+            _pendingJellyfinUrl.value = io.github.arrdock.core.media.JellyfinLauncher.buildTargetUrl(
+                baseUrl = baseUrl,
+                itemId = resolvedId,
+                searchQuery = if (resolvedId.isNullOrBlank()) title else null
+            )
+        }
+    }
+
+    fun consumePendingJellyfinUrl() {
+        _pendingJellyfinUrl.value = null
+    }
+
+    fun notifyMessage(message: String) {
+        _errorMessage.value = message
+    }
+
+    fun setBackupStatus(message: String?) {
+        _backupStatus.value = message
+    }
+
     fun exportConfigJson(passphrase: String? = null): String {
         _backupStatus.value = if (!passphrase.isNullOrBlank()) "Encrypted backup exported." else "Backup exported."
         return container.credentialStore.exportJson(passphrase)
     }
 
+    fun exportConfigJsonAsync(passphrase: String? = null, onResult: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { container.credentialStore.exportJson(passphrase) }
+            }
+            res.onFailure {
+                _backupStatus.value = "Export failed: ${it.message ?: "Serialization error"}"
+            }
+            onResult(res)
+        }
+    }
+
     fun importConfigJson(raw: String, passphrase: String? = null) {
-        container.credentialStore.importJson(raw, passphrase)
-            .onSuccess { count ->
+        viewModelScope.launch {
+            val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                container.credentialStore.importJson(raw, passphrase)
+            }
+            res.onSuccess { count ->
                 _backupStatus.value = "Imported $count configured service(s)."
                 refresh(manual = false)
-            }
-            .onFailure {
+            }.onFailure {
                 _backupStatus.value = "Import failed: ${it.message ?: "Invalid JSON or passphrase"}"
             }
+        }
     }
 
     fun setPollingSeconds(seconds: Int) {
