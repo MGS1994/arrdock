@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +27,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,9 +37,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,19 +61,20 @@ fun BentoCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(ObsidianTokens.CardRadius)
+    val isPureBlack = LocalOledPureBlack.current
     val bgBrush = if (accentGlow != null) {
         Brush.verticalGradient(
             colors = listOf(
-                accentGlow.copy(alpha = 0.14f),
-                ObsidianTokens.CardSurfaceElevated.copy(alpha = 0.92f),
-                ObsidianTokens.CardSurface
+                accentGlow.copy(alpha = if (isPureBlack) 0.11f else 0.14f),
+                if (isPureBlack) Color(0xFF06080E) else ObsidianTokens.CardSurfaceElevated.copy(alpha = 0.92f),
+                if (isPureBlack) Color(0xFF030407) else ObsidianTokens.CardSurface
             )
         )
     } else {
         Brush.verticalGradient(
             colors = listOf(
-                ObsidianTokens.CardSurfaceElevated,
-                ObsidianTokens.CardSurface
+                if (isPureBlack) Color(0xFF080A0F) else ObsidianTokens.CardSurfaceElevated,
+                if (isPureBlack) Color(0xFF040507) else ObsidianTokens.CardSurface
             )
         )
     }
@@ -238,18 +246,59 @@ fun BentoProgressBar(
 fun SpeedSparkline(
     downSamples: List<Long>,
     upSamples: List<Long>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onScrubIndex: ((Int?) -> Unit)? = null
 ) {
+    val count = maxOf(downSamples.size, upSamples.size)
     val maxVal = maxOf(
         downSamples.maxOrNull() ?: 0L,
         upSamples.maxOrNull() ?: 0L,
         1024L
     ).toFloat()
+    var scrubIdx by remember(count) { mutableStateOf<Int?>(null) }
 
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(42.dp)
+            .then(
+                if (onScrubIndex != null && count >= 2) {
+                    Modifier
+                        .pointerInput(count) {
+                            detectTapGestures(
+                                onPress = { offset ->
+                                    val idx = ((offset.x / size.width.coerceAtLeast(1)) * (count - 1))
+                                        .toInt()
+                                        .coerceIn(0, count - 1)
+                                    scrubIdx = idx
+                                    onScrubIndex(idx)
+                                    tryAwaitRelease()
+                                    scrubIdx = null
+                                    onScrubIndex(null)
+                                }
+                            )
+                        }
+                        .pointerInput(count) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    scrubIdx = null
+                                    onScrubIndex(null)
+                                },
+                                onDragCancel = {
+                                    scrubIdx = null
+                                    onScrubIndex(null)
+                                },
+                                onHorizontalDrag = { change, _ ->
+                                    val idx = ((change.position.x / size.width.coerceAtLeast(1)) * (count - 1))
+                                        .toInt()
+                                        .coerceIn(0, count - 1)
+                                    scrubIdx = idx
+                                    onScrubIndex(idx)
+                                }
+                            )
+                        }
+                } else Modifier
+            )
     ) {
         val w = size.width
         val h = size.height
@@ -259,7 +308,7 @@ fun SpeedSparkline(
             val step = w / (samples.size - 1).coerceAtLeast(1)
             val points = samples.mapIndexed { idx, value ->
                 val x = idx * step
-                val y = h - ((value.toFloat() / maxVal).coerceIn(0f, 1f) * (h - 8f)) - 4f
+                val y = h - ((value.toFloat() / maxVal).coerceIn(0f, 1f) * (h - 10f)) - 5f
                 Offset(x, y)
             }
 
@@ -290,13 +339,26 @@ fun SpeedSparkline(
                 color = color,
                 style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
-            val tip = points.last()
-            drawCircle(color = color.copy(alpha = 0.30f), radius = 7f, center = tip)
-            drawCircle(color = color, radius = 3.2f, center = tip)
+            val activeIdx = scrubIdx?.coerceIn(0, points.lastIndex) ?: points.lastIndex
+            val tip = points[activeIdx]
+            drawCircle(color = color.copy(alpha = 0.30f), radius = 7.5f, center = tip)
+            drawCircle(color = color, radius = 3.5f, center = tip)
         }
 
         drawSeries(upSamples, ObsidianTokens.Emerald, 0.14f)
         drawSeries(downSamples, ObsidianTokens.Cyan, 0.25f)
+
+        val active = scrubIdx
+        if (active != null && count >= 2) {
+            val x = (active.toFloat() / (count - 1).toFloat()) * w
+            drawLine(
+                color = ObsidianTokens.TextPrimary.copy(alpha = 0.45f),
+                start = Offset(x, 0f),
+                end = Offset(x, h),
+                strokeWidth = 2f,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)
+            )
+        }
     }
 }
 

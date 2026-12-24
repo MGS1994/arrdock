@@ -117,6 +117,42 @@ class ProwlarrRepository {
         }
     }
 
+    suspend fun searchIndexers(
+        config: ServiceConfig,
+        query: String,
+        limit: Int = 15
+    ): ApiResult<List<io.github.arrdock.core.model.ProwlarrSearchResult>> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("Prowlarr is not configured")
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) return@withContext ApiResult.Success(emptyList())
+        val encoded = java.net.URLEncoder.encode(trimmed, "UTF-8")
+        when (val res = execute(config, "/api/v1/search?query=$encoded&type=search&limit=$limit")) {
+            is ApiResult.Success -> runCatching {
+                val arr = json.parseToJsonElement(res.data).jsonArray
+                val items = arr.take(limit).mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val guid = obj["guid"]?.jsonPrimitive?.contentOrNull ?: title
+                    val indexer = obj["indexer"]?.jsonPrimitive?.contentOrNull ?: "Indexer"
+                    val size = obj["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+                    val seeders = obj["seeders"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                    val dlUrl = obj["downloadUrl"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["magnetUrl"]?.jsonPrimitive?.contentOrNull
+                    io.github.arrdock.core.model.ProwlarrSearchResult(
+                        guid = guid,
+                        title = title,
+                        indexer = indexer,
+                        sizeBytes = size,
+                        seeders = seeders,
+                        downloadUrl = dlUrl
+                    )
+                }.sortedByDescending { it.seeders ?: 0 }
+                ApiResult.Success(items, res.latencyMs)
+            }.getOrElse { ApiResult.Error("Failed to parse Prowlarr results") }
+            is ApiResult.Error -> res
+        }
+    }
+
     suspend fun getSystemHealthChecks(config: ServiceConfig): List<io.github.arrdock.core.model.SystemHealthCheck> =
         withContext(Dispatchers.IO) {
             if (!config.isConfigured) return@withContext emptyList()

@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -17,12 +18,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dashboard
@@ -59,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,6 +83,7 @@ import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.ui.MainViewModel
 import io.github.arrdock.ui.cockpit.CockpitScreen
+import io.github.arrdock.ui.cockpit.CommandPaletteSheet
 import io.github.arrdock.ui.library.LibraryScreen
 import io.github.arrdock.ui.queue.QueueScreen
 import io.github.arrdock.ui.settings.SettingsScreen
@@ -102,7 +107,8 @@ class MainActivity : FragmentActivity() {
         setContent {
             val vm: MainViewModel = viewModel()
             val accentTheme by vm.accentTheme.collectAsStateWithLifecycle()
-            ObsidianTheme(accent = accentTheme) {
+            val oledPureBlack by vm.oledPureBlack.collectAsStateWithLifecycle()
+            ObsidianTheme(accent = accentTheme, pureBlack = oledPureBlack) {
                 ArrDockRoot(
                     activity = this,
                     vm = vm,
@@ -412,24 +418,24 @@ private fun ArrDockRoot(
         configs[ServiceType.JELLYFIN]?.normalizedBaseUrl().orEmpty()
     }
     val ambientAccent = MaterialTheme.colorScheme.primary
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
+    val canvasColor = if (oledPureBlack) Color.Black else ObsidianTokens.Background
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ObsidianTokens.Background)
+            .background(canvasColor)
             .background(
                 Brush.radialGradient(
-                    colors = listOf(ambientAccent.copy(alpha = 0.10f), Color.Transparent),
+                    colors = listOf(ambientAccent.copy(alpha = if (oledPureBlack) 0.06f else 0.10f), Color.Transparent),
                     center = Offset(260f, 120f),
                     radius = 900f
                 )
             )
     ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            bottomBar = {
-                FloatingObsidianNavBar(
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (isWideScreen) {
+                FloatingObsidianNavRail(
                     activeTab = activeTab,
                     onSelectTab = { tab ->
                         if (tab != ArrDockTab.SETTINGS) focusServiceName = null
@@ -437,40 +443,61 @@ private fun ArrDockRoot(
                     }
                 )
             }
-        ) { innerPadding ->
-            val mod = Modifier.padding(innerPadding)
-            when (activeTab) {
-                ArrDockTab.COCKPIT -> CockpitScreen(
-                    snapshot = snapshot,
-                    downHistory = downHistory,
-                    upHistory = upHistory,
-                    isManualRefreshing = isManualRefreshing,
-                    refreshConfirm = refreshConfirm,
-                    jellyfinBaseUrl = jellyfinBaseUrl,
-                    cardOrder = cockpitCardOrder,
-                    hiddenCards = hiddenCockpitCards,
-                    monthCalendar = monthCalendar,
-                    onLoadMonthCalendar = vm::loadMonthCalendar,
-                    onRefresh = vm::refreshManual,
-                    onTogglePauseAll = vm::togglePauseAll,
-                    onToggleAltSpeed = vm::toggleAltSpeed,
-                    onToggleTorrentPause = vm::toggleTorrentPause,
-                    onRemoveQueueWarning = vm::removeQueueWarning,
-                    onImportQueueWarning = vm::triggerImportRescan,
-                    onApproveRequest = vm::approveRequest,
-                    onDeclineRequest = vm::declineRequest,
-                    onSearchBazarrMissing = vm::searchBazarrMissing,
-                    onScanJellyfin = vm::scanJellyfinLibrary,
-                    onControlJellyfinSession = vm::controlJellyfinSession,
-                    onSendJellyfinMessage = vm::sendJellyfinMessage,
-                    onTestProwlarr = vm::testAllProwlarrIndexers,
-                    onOpenServiceSetup = { service ->
-                        focusServiceName = service.name
-                        activeTabName = ArrDockTab.SETTINGS.name
-                    },
-                    onOpenQueue = { activeTabName = ArrDockTab.QUEUE.name },
-                    modifier = mod
-                )
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                containerColor = Color.Transparent,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                bottomBar = {
+                    if (!isWideScreen) {
+                        FloatingObsidianNavBar(
+                            activeTab = activeTab,
+                            onSelectTab = { tab ->
+                                if (tab != ArrDockTab.SETTINGS) focusServiceName = null
+                                activeTabName = tab.name
+                            }
+                        )
+                    }
+                }
+            ) { innerPadding ->
+                val mod = Modifier.padding(innerPadding)
+                Crossfade(
+                    targetState = activeTab,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "tab_crossfade"
+                ) { currentTab ->
+                when (currentTab) {
+                    ArrDockTab.COCKPIT -> CockpitScreen(
+                        snapshot = snapshot,
+                        downHistory = downHistory,
+                        upHistory = upHistory,
+                        isManualRefreshing = isManualRefreshing,
+                        refreshConfirm = refreshConfirm,
+                        jellyfinBaseUrl = jellyfinBaseUrl,
+                        cardOrder = cockpitCardOrder,
+                        hiddenCards = hiddenCockpitCards,
+                        monthCalendar = monthCalendar,
+                        onLoadMonthCalendar = vm::loadMonthCalendar,
+                        onRefresh = vm::refreshManual,
+                        onTogglePauseAll = vm::togglePauseAll,
+                        onToggleAltSpeed = vm::toggleAltSpeed,
+                        onToggleTorrentPause = vm::toggleTorrentPause,
+                        onRemoveQueueWarning = vm::removeQueueWarning,
+                        onImportQueueWarning = vm::triggerImportRescan,
+                        onApproveRequest = vm::approveRequest,
+                        onDeclineRequest = vm::declineRequest,
+                        onSearchBazarrMissing = vm::searchBazarrMissing,
+                        onScanJellyfin = vm::scanJellyfinLibrary,
+                        onControlJellyfinSession = vm::controlJellyfinSession,
+                        onSendJellyfinMessage = vm::sendJellyfinMessage,
+                        onTestProwlarr = vm::testAllProwlarrIndexers,
+                        onOpenServiceSetup = { service ->
+                            focusServiceName = service.name
+                            activeTabName = ArrDockTab.SETTINGS.name
+                        },
+                        onOpenQueue = { activeTabName = ArrDockTab.QUEUE.name },
+                        onOpenCommandPalette = { showCommandPalette = true },
+                        modifier = mod
+                    )
                 ArrDockTab.QUEUE -> QueueScreen(
                     torrents = snapshot.torrents,
                     isConfigured = (configs[ServiceType.QBITTORRENT]?.isConfigured == true),
@@ -591,6 +618,7 @@ private fun ArrDockRoot(
                 appLockEnabled = appLockEnabled,
                 localAlertsEnabled = localAlertsEnabled,
                 accentTheme = accentTheme,
+                oledPureBlack = oledPureBlack,
                 queueSwipeLeft = queueSwipeLeft,
                 queueSwipeRight = queueSwipeRight,
                 freeSpacePauseGb = freeSpacePauseGb,
@@ -614,6 +642,7 @@ private fun ArrDockRoot(
                 },
                 onSetLocalAlertsEnabled = vm::setLocalAlertsEnabled,
                 onSetAccentTheme = vm::setAccentTheme,
+                onSetOledPureBlack = vm::setOledPureBlack,
                 onSetQueueSwipeLeft = vm::setQueueSwipeLeft,
                 onSetQueueSwipeRight = vm::setQueueSwipeRight,
                 onSetFreeSpacePauseGb = vm::setFreeSpacePauseGb,
@@ -629,8 +658,33 @@ private fun ArrDockRoot(
                 focusService = focusService,
                 modifier = mod
             )
+            }
+            }
+        }
         }
     }
+
+    if (showCommandPalette) {
+        CommandPaletteSheet(
+            seriesList = seriesList,
+            moviesList = moviesList,
+            torrents = snapshot.torrents,
+            calendar = monthCalendar.ifEmpty { snapshot.calendar },
+            prowlarrConfigured = configs[ServiceType.PROWLARR]?.isConfigured == true,
+            prowlarrResults = prowlarrResults,
+            isSearchingProwlarr = isSearchingProwlarr,
+            onSearchProwlarr = vm::searchProwlarr,
+            onSendProwlarrToQbit = vm::sendProwlarrToQbit,
+            onJumpToLibrary = { subTab ->
+                librarySubTabRequest = subTab
+                activeTabName = ArrDockTab.LIBRARY.name
+            },
+            onJumpToQueue = { activeTabName = ArrDockTab.QUEUE.name },
+            onDismiss = {
+                showCommandPalette = false
+                vm.clearProwlarrSearch()
+            }
+        )
     }
 
     // Incoming magnet link dialog
@@ -870,4 +924,79 @@ private fun FloatingObsidianNavBar(
         }
     }
 }
+
+@Composable
+private fun FloatingObsidianNavRail(
+    activeTab: ArrDockTab,
+    onSelectTab: (ArrDockTab) -> Unit
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .fillMaxHeight()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxHeight(),
+            shape = RoundedCornerShape(24.dp),
+            color = ObsidianTokens.CardSurfaceSolid.copy(alpha = 0.94f),
+            border = BorderStroke(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(ObsidianTokens.TopEdgeSheen, ObsidianTokens.CardBorder)
+                )
+            ),
+            shadowElevation = 10.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .padding(horizontal = 8.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                ArrDockTab.entries.forEach { tab ->
+                    val selected = activeTab == tab
+                    val bgColor by animateColorAsState(
+                        targetValue = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "rail_bg"
+                    )
+                    val fgColor by animateColorAsState(
+                        targetValue = if (selected) accent else ObsidianTokens.TextMuted,
+                        animationSpec = tween(durationMillis = 200),
+                        label = "rail_fg"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(bgColor)
+                            .clickable { onSelectTab(tab) }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = tab.icon,
+                            contentDescription = tab.label,
+                            tint = fgColor,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Text(
+                            text = tab.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = fgColor,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 

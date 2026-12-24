@@ -102,8 +102,69 @@ class PosterLoader(context: Context) {
         return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }.getOrNull()
     }
 
+    private val dominantColorCache = object : LruCache<String, Int>(200) {}
+
+    suspend fun loadDominantColor(
+        url: String?,
+        fallbackUrl: String? = null,
+        apiKey: String? = null,
+        allowSelfSignedTls: Boolean = false
+    ): Int? = withContext(Dispatchers.IO) {
+        val raw = url?.takeIf { it.isNotBlank() } ?: fallbackUrl?.takeIf { it.isNotBlank() } ?: return@withContext null
+        val key = sha256(raw)
+        dominantColorCache.get(key)?.let { return@withContext it }
+        val bmp = load(url.orEmpty(), fallbackUrl, apiKey, allowSelfSignedTls) ?: return@withContext null
+        extractDominantColor(bmp)?.also { dominantColorCache.put(key, it) }
+    }
+
+    private fun extractDominantColor(bitmap: Bitmap): Int? {
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w <= 0 || h <= 0) return null
+        val stepX = (w / 12).coerceAtLeast(1)
+        val stepY = (h / 12).coerceAtLeast(1)
+        val hsv = FloatArray(3)
+        var bestR = 0f
+        var bestG = 0f
+        var bestB = 0f
+        var totalWeight = 0f
+
+        var y = stepY / 2
+        while (y < h) {
+            var x = stepX / 2
+            while (x < w) {
+                val px = bitmap.getPixel(x, y)
+                val r = android.graphics.Color.red(px)
+                val g = android.graphics.Color.green(px)
+                val b = android.graphics.Color.blue(px)
+                android.graphics.Color.RGBToHSV(r, g, b, hsv)
+                val sat = hsv[1]
+                val valB = hsv[2]
+                // Skip very dark, washed-out, or neutral pixels so accents look cinematic.
+                if (valB in 0.22f..0.95f && sat >= 0.25f) {
+                    val weight = sat * (0.5f + valB)
+                    bestR += r * weight
+                    bestG += g * weight
+                    bestB += b * weight
+                    totalWeight += weight
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        if (totalWeight <= 0f) return null
+        val avgR = (bestR / totalWeight).toInt().coerceIn(0, 255)
+        val avgG = (bestG / totalWeight).toInt().coerceIn(0, 255)
+        val avgB = (bestB / totalWeight).toInt().coerceIn(0, 255)
+        android.graphics.Color.RGBToHSV(avgR, avgG, avgB, hsv)
+        hsv[1] = hsv[1].coerceIn(0.35f, 0.78f)
+        hsv[2] = hsv[2].coerceIn(0.45f, 0.85f)
+        return android.graphics.Color.HSVToColor(hsv)
+    }
+
     fun clearCache() {
         memCache.evictAll()
+        dominantColorCache.evictAll()
         runCatching {
             cacheDir.listFiles()?.forEach { it.delete() }
         }

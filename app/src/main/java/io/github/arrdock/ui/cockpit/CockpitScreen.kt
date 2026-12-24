@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -51,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -105,15 +108,19 @@ fun CockpitScreen(
     onTestProwlarr: () -> Unit = {},
     onOpenServiceSetup: (ServiceType) -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenCommandPalette: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptics = LocalHapticFeedback.current
+    val isWideScreen = LocalConfiguration.current.screenWidthDp >= 600
     val hasAnyConfigured = snapshot.health.values.any { it.configured }
     val onlineCount = snapshot.health.values.count { it.online }
     val loadingCount = snapshot.health.values.count { it.configured && it.loading }
     val configuredCount = snapshot.health.values.count { it.configured }
     var showJellyfinSheet by remember { mutableStateOf(false) }
     var showMonthCalendar by remember { mutableStateOf(false) }
+    var sparklineRange by remember { mutableStateOf(0) } // 0 = 1m (12), 1 = 10m (120), 2 = 1h (720)
+    var scrubbedIdx by remember { mutableStateOf<Int?>(null) }
     val visibleCards = remember(cardOrder, hiddenCards) {
         (cardOrder + CockpitCardId.entries).distinct().filterNot { it in hiddenCards }
     }
@@ -123,13 +130,15 @@ fun CockpitScreen(
         onRefresh = onRefresh,
         modifier = modifier.fillMaxSize()
     ) {
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (isWideScreen) 2 else 1),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(ObsidianTokens.ScreenPadding),
-            verticalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
+            verticalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap),
+            horizontalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
         ) {
             // Minimal Header with crisp "Updated" feedback pill
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -216,6 +225,21 @@ fun CockpitScreen(
                                 }
                             }
                         }
+                        Surface(
+                            onClick = onOpenCommandPalette,
+                            shape = RoundedCornerShape(9.dp),
+                            color = ObsidianTokens.CardSurfaceSolid,
+                            border = BorderStroke(1.dp, ObsidianTokens.CardBorderHighlight),
+                            modifier = Modifier.padding(end = 4.dp)
+                        ) {
+                            Text(
+                                text = "⌘",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ObsidianTokens.Cyan,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
                         IconButton(onClick = onRefresh) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
@@ -227,8 +251,8 @@ fun CockpitScreen(
                 }
             }
 
-            // OBSIDIAN BENTO 2.0: Unified Hero Command Card (4 service pills + live speeds + sparkline + 1-tap controls)
-            item {
+            // OBSIDIAN BENTO 3.0: Unified Hero Command Card (4 service pills + live speeds + interactive sparkline + 1-tap controls)
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 val altActive = snapshot.transfer.altSpeedEnabled
                 val heroAccent = if (altActive) ObsidianTokens.Amber else ObsidianTokens.Cyan
                 BentoCard(
@@ -340,10 +364,69 @@ fun CockpitScreen(
                     }
 
                     Spacer(Modifier.height(10.dp))
+                    val windowSize = when (sparklineRange) {
+                        0 -> 12
+                        1 -> 120
+                        else -> 720
+                    }
+                    val slicedDown = remember(downHistory, windowSize) {
+                        downsampleSeries(downHistory.takeLast(windowSize), 36)
+                    }
+                    val slicedUp = remember(upHistory, windowSize) {
+                        downsampleSeries(upHistory.takeLast(windowSize), 36)
+                    }
+                    val peakDown = remember(slicedDown) { slicedDown.maxOrNull() ?: 0L }
+                    val scrubText = scrubbedIdx?.let { i ->
+                        val d = slicedDown.getOrNull(i) ?: 0L
+                        val u = slicedUp.getOrNull(i) ?: 0L
+                        "↓ ${Formatters.speed(d)}  ↑ ${Formatters.speed(u)}"
+                    } ?: "Peak ↓ ${Formatters.speed(peakDown)}"
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TabularText(
+                            text = scrubText,
+                            style = TextStyle(
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (scrubbedIdx != null) ObsidianTokens.Cyan else ObsidianTokens.TextMuted
+                            )
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("1m", "10m", "1h").forEachIndexed { idx, label ->
+                                val selected = sparklineRange == idx
+                                Surface(
+                                    onClick = {
+                                        sparklineRange = idx
+                                        scrubbedIdx = null
+                                    },
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = if (selected) ObsidianTokens.CyanDim else ObsidianTokens.Background.copy(alpha = 0.45f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) ObsidianTokens.Cyan.copy(alpha = 0.4f) else ObsidianTokens.CardBorder
+                                    )
+                                ) {
+                                    Text(
+                                        text = label,
+                                        fontSize = 9.sp,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) ObsidianTokens.Cyan else ObsidianTokens.TextMuted,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
                     SpeedSparkline(
-                        downSamples = downHistory,
-                        upSamples = upHistory,
-                        modifier = Modifier.height(28.dp)
+                        downSamples = slicedDown,
+                        upSamples = slicedUp,
+                        modifier = Modifier.height(42.dp),
+                        onScrubIndex = { scrubbedIdx = it }
                     )
                     Spacer(Modifier.height(12.dp))
 
@@ -412,7 +495,7 @@ fun CockpitScreen(
             }
 
             if (!hasAnyConfigured) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     BentoCard(accentGlow = ObsidianTokens.Cyan, borderColor = ObsidianTokens.Cyan.copy(alpha = 0.35f)) {
                         Text("Connect your self-hosted stack", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
@@ -1259,32 +1342,74 @@ private fun CompactTorrentRow(torrent: TorrentItem, onTogglePause: () -> Unit) {
         torrent.progress >= 1f -> ObsidianTokens.Emerald
         else -> ObsidianTokens.Cyan
     }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = torrent.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = ObsidianTokens.TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                TabularText(
-                    text = "${(torrent.progress * 100).toInt()}% • ${Formatters.speed(torrent.dlSpeed)} • ETA ${Formatters.eta(torrent.etaSeconds)}",
-                    style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary)
-                )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .padding(vertical = 2.dp),
+            shape = RoundedCornerShape(3.dp),
+            color = barColor
+        ) {}
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = torrent.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = ObsidianTokens.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TabularText(
+                            text = "${(torrent.progress * 100).toInt()}% • ${Formatters.speed(torrent.dlSpeed)}",
+                            style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = ObsidianTokens.Surface,
+                            border = BorderStroke(1.dp, ObsidianTokens.CardBorder)
+                        ) {
+                            TabularText(
+                                text = "ETA ${Formatters.eta(torrent.etaSeconds)}",
+                                style = TextStyle(fontSize = 9.sp, color = ObsidianTokens.TextMuted),
+                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                IconButton(onClick = onTogglePause, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = if (torrent.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
+                        contentDescription = if (torrent.isPaused) "Resume" else "Pause",
+                        tint = barColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
-            IconButton(onClick = onTogglePause, modifier = Modifier.size(32.dp)) {
-                Icon(
-                    imageVector = if (torrent.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
-                    contentDescription = if (torrent.isPaused) "Resume" else "Pause",
-                    tint = barColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            Spacer(Modifier.height(4.dp))
+            BentoProgressBar(progress = torrent.progress, color = barColor, height = 5.dp)
         }
-        Spacer(Modifier.height(4.dp))
-        BentoProgressBar(progress = torrent.progress, color = barColor, height = 5.dp)
+    }
+}
+
+private fun downsampleSeries(samples: List<Long>, maxPoints: Int): List<Long> {
+    if (samples.size <= maxPoints || maxPoints < 2) return samples
+    val bucket = samples.size.toDouble() / maxPoints.toDouble()
+    return List(maxPoints) { i ->
+        val start = (i * bucket).toInt().coerceIn(0, samples.lastIndex)
+        val end = ((i + 1) * bucket).toInt().coerceIn(start + 1, samples.size)
+        samples.subList(start, end).maxOrNull() ?: 0L
     }
 }

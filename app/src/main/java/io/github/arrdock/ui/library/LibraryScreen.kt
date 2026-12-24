@@ -68,6 +68,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -543,7 +544,7 @@ fun LibraryScreen(
                         EmptyLibraryCard("No series match your filter.")
                     } else if (isGridView) {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
+                            columns = GridCells.Fixed(if (LocalConfiguration.current.screenWidthDp >= 600) 5 else 3),
                             contentPadding = PaddingValues(ObsidianTokens.ScreenPadding),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -742,7 +743,7 @@ fun LibraryScreen(
                         EmptyLibraryCard("No movies match your filter.")
                     } else if (isGridView) {
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(3),
+                            columns = GridCells.Fixed(if (LocalConfiguration.current.screenWidthDp >= 600) 5 else 3),
                             contentPadding = PaddingValues(ObsidianTokens.ScreenPadding),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1487,12 +1488,29 @@ private fun SeriesDetailsSheet(
 ) {
     val context = LocalContext.current
     val normalizedJf = remember(jellyfinBaseUrl) { jellyfinBaseUrl.trim().trimEnd('/') }
+    var dominantColor by remember(series.id) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(series.id, series.posterUrl, series.fallbackPosterUrl) {
+        dominantColor = loader.loadDominantColor(
+            url = series.posterUrl,
+            fallbackUrl = series.fallbackPosterUrl,
+            apiKey = apiKey,
+            allowSelfSignedTls = allowSelfSignedTls
+        )?.let { Color(it) }
+    }
+    val heroTint = dominantColor ?: ObsidianTokens.Cyan
     var confirmDelete by remember { mutableStateOf(false) }
     var expandedSeason by remember { mutableStateOf<Int?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
         LazyColumn(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(heroTint.copy(alpha = 0.24f), Color.Transparent),
+                        endY = 380f
+                    )
+                ),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1506,7 +1524,7 @@ private fun SeriesDetailsSheet(
                         apiKey = apiKey,
                         allowSelfSignedTls = allowSelfSignedTls,
                         cornerRadius = 12.dp,
-                        accentColor = ObsidianTokens.Cyan,
+                        accentColor = heroTint,
                         modifier = Modifier.width(72.dp).height(108.dp)
                     )
                     Spacer(Modifier.width(14.dp))
@@ -1829,12 +1847,28 @@ private fun MovieDetailsSheet(
 ) {
     val context = LocalContext.current
     val normalizedJf = remember(jellyfinBaseUrl) { jellyfinBaseUrl.trim().trimEnd('/') }
+    var dominantColor by remember(movie.id) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(movie.id, movie.posterUrl, movie.fallbackPosterUrl) {
+        dominantColor = loader.loadDominantColor(
+            url = movie.posterUrl,
+            fallbackUrl = movie.fallbackPosterUrl,
+            apiKey = apiKey,
+            allowSelfSignedTls = allowSelfSignedTls
+        )?.let { Color(it) }
+    }
+    val heroTint = dominantColor ?: ObsidianTokens.Emerald
     var confirmDelete by remember { mutableStateOf(false) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(heroTint.copy(alpha = 0.24f), Color.Transparent),
+                        endY = 380f
+                    )
+                )
                 .padding(start = 20.dp, end = 20.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -1847,7 +1881,7 @@ private fun MovieDetailsSheet(
                     apiKey = apiKey,
                     allowSelfSignedTls = allowSelfSignedTls,
                     cornerRadius = 12.dp,
-                    accentColor = ObsidianTokens.Emerald,
+                    accentColor = heroTint,
                     modifier = Modifier.width(72.dp).height(108.dp)
                 )
                 Spacer(Modifier.width(14.dp))

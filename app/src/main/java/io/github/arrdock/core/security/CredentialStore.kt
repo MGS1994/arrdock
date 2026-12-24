@@ -32,6 +32,7 @@ interface CredentialStore {
     val appLockEnabled: StateFlow<Boolean>
     val localAlertsEnabled: StateFlow<Boolean>
     val accentTheme: StateFlow<AccentTheme>
+    val oledPureBlack: StateFlow<Boolean>
     val libraryGridView: StateFlow<Boolean>
     val queueSwipeLeft: StateFlow<QueueSwipeAction>
     val queueSwipeRight: StateFlow<QueueSwipeAction>
@@ -47,6 +48,7 @@ interface CredentialStore {
     fun setAppLockEnabled(enabled: Boolean)
     fun setLocalAlertsEnabled(enabled: Boolean)
     fun setAccentTheme(theme: AccentTheme)
+    fun setOledPureBlack(enabled: Boolean)
     fun setLibraryGridView(enabled: Boolean)
     fun setQueueSwipeLeft(action: QueueSwipeAction)
     fun setQueueSwipeRight(action: QueueSwipeAction)
@@ -94,6 +96,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         }.getOrDefault(AccentTheme.CYAN)
     )
     override val accentTheme: StateFlow<AccentTheme> = _accentTheme.asStateFlow()
+
+    private val _oledPureBlack = MutableStateFlow(prefs.getBoolean(KEY_OLED_PURE_BLACK, false))
+    override val oledPureBlack: StateFlow<Boolean> = _oledPureBlack.asStateFlow()
 
     private val _libraryGridView = MutableStateFlow(prefs.getBoolean(KEY_LIBRARY_GRID_VIEW, false))
     override val libraryGridView: StateFlow<Boolean> = _libraryGridView.asStateFlow()
@@ -158,6 +163,11 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     override fun setAccentTheme(theme: AccentTheme) {
         prefs.edit().putString(KEY_ACCENT_THEME, theme.name).commit()
         _accentTheme.value = theme
+    }
+
+    override fun setOledPureBlack(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_OLED_PURE_BLACK, enabled).commit()
+        _oledPureBlack.value = enabled
     }
 
     override fun setLibraryGridView(enabled: Boolean) {
@@ -293,6 +303,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_APP_LOCK = "app_lock_enabled"
         private const val KEY_LOCAL_ALERTS = "local_alerts_enabled"
         private const val KEY_ACCENT_THEME = "accent_theme"
+        private const val KEY_OLED_PURE_BLACK = "oled_pure_black"
         private const val KEY_LIBRARY_GRID_VIEW = "library_grid_view"
         private const val KEY_SWIPE_LEFT = "queue_swipe_left"
         private const val KEY_SWIPE_RIGHT = "queue_swipe_right"

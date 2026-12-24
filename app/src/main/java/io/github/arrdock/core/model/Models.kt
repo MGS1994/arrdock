@@ -356,6 +356,15 @@ data class ProwlarrHealth(
     val failingNames: List<String> = emptyList()
 )
 
+data class ProwlarrSearchResult(
+    val guid: String,
+    val title: String,
+    val indexer: String,
+    val sizeBytes: Long = 0L,
+    val seeders: Int? = null,
+    val downloadUrl: String? = null
+)
+
 data class JellyseerrRequest(
     val id: Int,
     val title: String,

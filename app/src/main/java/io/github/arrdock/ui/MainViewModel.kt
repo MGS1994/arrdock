@@ -48,6 +48,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val appLockEnabled: StateFlow<Boolean> = container.credentialStore.appLockEnabled
     val localAlertsEnabled: StateFlow<Boolean> = container.credentialStore.localAlertsEnabled
     val accentTheme: StateFlow<AccentTheme> = container.credentialStore.accentTheme
+    val oledPureBlack: StateFlow<Boolean> = container.credentialStore.oledPureBlack
     val libraryGridView: StateFlow<Boolean> = container.credentialStore.libraryGridView
     val queueSwipeLeft: StateFlow<QueueSwipeAction> = container.credentialStore.queueSwipeLeft
     val queueSwipeRight: StateFlow<QueueSwipeAction> = container.credentialStore.queueSwipeRight
@@ -56,6 +57,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val cockpitCardOrder: StateFlow<List<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.cockpitCardOrder
     val hiddenCockpitCards: StateFlow<Set<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.hiddenCockpitCards
     val posterLoader: PosterLoader = container.posterLoader
+
+    private val _prowlarrResults = MutableStateFlow<List<io.github.arrdock.core.model.ProwlarrSearchResult>>(emptyList())
+    val prowlarrResults: StateFlow<List<io.github.arrdock.core.model.ProwlarrSearchResult>> = _prowlarrResults.asStateFlow()
+
+    private val _isSearchingProwlarr = MutableStateFlow(false)
+    val isSearchingProwlarr: StateFlow<Boolean> = _isSearchingProwlarr.asStateFlow()
 
     private val _sonarrTags = MutableStateFlow<List<io.github.arrdock.core.model.ArrTag>>(emptyList())
     val sonarrTags: StateFlow<List<io.github.arrdock.core.model.ArrTag>> = _sonarrTags.asStateFlow()
@@ -1374,7 +1381,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setOledPureBlack(enabled: Boolean) {
+        container.credentialStore.setOledPureBlack(enabled)
+    }
+
+    fun searchProwlarr(query: String) {
+        val trimmed = query.trim()
+        if (trimmed.isBlank()) {
+            _prowlarrResults.value = emptyList()
+            return
+        }
+        viewModelScope.launch {
+            _isSearchingProwlarr.value = true
+            val cfg = container.credentialStore.getConfig(ServiceType.PROWLARR)
+            when (val res = container.prowlarrRepository.searchIndexers(cfg, trimmed)) {
+                is ApiResult.Success -> _prowlarrResults.value = res.data
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
+            _isSearchingProwlarr.value = false
+        }
+    }
+
+    fun clearProwlarrSearch() {
+        _prowlarrResults.value = emptyList()
+        _isSearchingProwlarr.value = false
+    }
+
+    fun sendProwlarrToQbit(item: io.github.arrdock.core.model.ProwlarrSearchResult) {
+        val url = item.downloadUrl?.takeIf { it.isNotBlank() } ?: run {
+            _errorMessage.value = "No download URL for ${item.title}"
+            return
+        }
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.QBITTORRENT)
+            when (val res = container.qbitRepository.addMagnet(cfg, url)) {
+                is ApiResult.Success -> _refreshConfirm.value = "Queued"
+                is ApiResult.Error -> _errorMessage.value = res.message
+            }
+        }
+    }
+
     companion object {
-        private const val MAX_SPARKLINE_SAMPLES = 30
+        private const val MAX_SPARKLINE_SAMPLES = 720 // 1 hour at 5s polling
     }
 }

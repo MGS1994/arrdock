@@ -1,0 +1,6 @@
+- Poster-Driven Hero Backdrops: zero-dependency Android Bitmap dominant-color sampler washes a subtle cinematic tint into SeriesDetailsSheet and MovieDetailsSheet headers
+- True Multi-Pane Bento Grid for Tablets & Foldables (>= 600dp): 2-column Bento Cockpit grid, 5-column Library poster grid, and sleek FloatingObsidianNavRail side navigation rail
+- Interactive Hero Sparkline & Timeframe Switcher: tap or drag across the sparkline to scrub exact DL/UL speeds with a dashed crosshair, plus compact 1m | 10m | 1h chips (720-sample buffer)
+- Live Queue Card Redesign: slim 4dp vertical status rail (pulsing cyan when downloading, solid emerald when seeding, amber when stalled), compact progress/ETA/ratio badges, and matching status rail in Cockpit Live Queue
+- Zen / OLED Pure Black Mode (#000000): optional toggle in Settings -> Appearance & Alerts, plus smooth Crossfade transitions when switching tabs
+- Global Command Palette (⌘ Quick Search): button in the Cockpit header searching across Series, Movies, Active Torrents, Calendar, and Prowlarr indexers (with 1-tap Send to qBittorrent)

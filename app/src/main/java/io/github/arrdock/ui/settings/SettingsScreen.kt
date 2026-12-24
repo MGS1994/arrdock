@@ -60,6 +60,7 @@ fun SettingsScreen(
     appLockEnabled: Boolean = false,
     localAlertsEnabled: Boolean = false,
     accentTheme: AccentTheme = AccentTheme.CYAN,
+    oledPureBlack: Boolean = false,
     queueSwipeLeft: QueueSwipeAction = QueueSwipeAction.DELETE,
     queueSwipeRight: QueueSwipeAction = QueueSwipeAction.PAUSE_RESUME,
     freeSpacePauseGb: Int = 0,
@@ -80,6 +81,7 @@ fun SettingsScreen(
     onSetAppLockEnabled: (Boolean) -> Unit = {},
     onSetLocalAlertsEnabled: (Boolean) -> Unit = {},
     onSetAccentTheme: (AccentTheme) -> Unit = {},
+    onSetOledPureBlack: (Boolean) -> Unit = {},
     onSetQueueSwipeLeft: (QueueSwipeAction) -> Unit = {},
     onSetQueueSwipeRight: (QueueSwipeAction) -> Unit = {},
     onSetFreeSpacePauseGb: (Int) -> Unit = {},
@@ -238,6 +240,18 @@ fun SettingsScreen(
                             )
                         )
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Zen / OLED Pure Black", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary)
+                        Text("Switch canvas from obsidian #05070C to true #000000", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    }
+                    Switch(checked = oledPureBlack, onCheckedChange = onSetOledPureBlack)
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(

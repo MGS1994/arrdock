@@ -4,11 +4,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import io.github.arrdock.core.model.AccentTheme
+
+val LocalOledPureBlack = compositionLocalOf { false }
 
 private val ObsidianColorScheme = darkColorScheme(
     primary = ObsidianTokens.Cyan,
@@ -81,12 +85,19 @@ private val ObsidianTypography = Typography(
 @Composable
 fun ObsidianTheme(
     accent: AccentTheme = AccentTheme.CYAN,
+    pureBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val scheme = ObsidianColorScheme.copy(primary = Color(accent.colorHex))
-    MaterialTheme(
-        colorScheme = scheme,
-        typography = ObsidianTypography,
-        content = content
+    val scheme = ObsidianColorScheme.copy(
+        primary = Color(accent.colorHex),
+        background = if (pureBlack) Color.Black else ObsidianTokens.Background,
+        surface = if (pureBlack) Color(0xFF040406) else ObsidianTokens.Surface
     )
+    CompositionLocalProvider(LocalOledPureBlack provides pureBlack) {
+        MaterialTheme(
+            colorScheme = scheme,
+            typography = ObsidianTypography,
+            content = content
+        )
+    }
 }
