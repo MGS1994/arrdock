@@ -356,6 +356,10 @@ private fun ArrDockRoot(
     val autoCheckUpdates by vm.autoCheckUpdates.collectAsStateWithLifecycle()
     val localAlertsEnabled by vm.localAlertsEnabled.collectAsStateWithLifecycle()
     val accentTheme by vm.accentTheme.collectAsStateWithLifecycle()
+    val oledPureBlack by vm.oledPureBlack.collectAsStateWithLifecycle()
+    val prowlarrResults by vm.prowlarrResults.collectAsStateWithLifecycle()
+    val isSearchingProwlarr by vm.isSearchingProwlarr.collectAsStateWithLifecycle()
+    var showCommandPalette by remember { mutableStateOf(false) }
     val torrentDetails by vm.torrentDetails.collectAsStateWithLifecycle()
     val isLoadingTorrentDetails by vm.isLoadingTorrentDetails.collectAsStateWithLifecycle()
 
