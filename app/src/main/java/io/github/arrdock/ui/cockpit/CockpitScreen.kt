@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -100,6 +101,7 @@ fun CockpitScreen(
     onToggleTorrentPause: (TorrentItem) -> Unit,
     onRemoveQueueWarning: (ArrQueueWarning) -> Unit = {},
     onImportQueueWarning: (ServiceType) -> Unit = {},
+    onManualImportQueueWarning: (ArrQueueWarning) -> Unit = {},
     onApproveRequest: (JellyseerrRequest) -> Unit = {},
     onDeclineRequest: (JellyseerrRequest) -> Unit = {},
     onSearchBazarrMissing: () -> Unit = {},
@@ -703,6 +705,12 @@ fun CockpitScreen(
                                                 }
                                             }
                                             Row {
+                                                IconButton(
+                                                    onClick = { onManualImportQueueWarning(warn) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.FileDownload, contentDescription = "Manual Import", tint = ObsidianTokens.Emerald, modifier = Modifier.size(16.dp))
+                                                }
                                                 IconButton(
                                                     onClick = { onImportQueueWarning(warn.source) },
                                                     modifier = Modifier.size(32.dp)

@@ -356,6 +356,9 @@ private fun ArrDockRoot(
     val refreshConfirm by vm.refreshConfirm.collectAsStateWithLifecycle()
     val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
     val configs by vm.configs.collectAsStateWithLifecycle()
+    val extraInstances by vm.extraInstances.collectAsStateWithLifecycle()
+    val lastManualImportFolder by vm.lastManualImportFolder.collectAsStateWithLifecycle()
+    var showManualImportFromCockpit by remember { mutableStateOf(false) }
     val pollingSeconds by vm.pollingSeconds.collectAsStateWithLifecycle()
     val autoCheckUpdates by vm.autoCheckUpdates.collectAsStateWithLifecycle()
     val localAlertsEnabled by vm.localAlertsEnabled.collectAsStateWithLifecycle()
@@ -516,6 +519,10 @@ private fun ArrDockRoot(
                         onToggleTorrentPause = vm::toggleTorrentPause,
                         onRemoveQueueWarning = vm::removeQueueWarning,
                         onImportQueueWarning = vm::triggerImportRescan,
+                        onManualImportQueueWarning = { warn ->
+                            vm.loadManualImportsForWarning(warn)
+                            showManualImportFromCockpit = true
+                        },
                         onApproveRequest = vm::approveRequest,
                         onDeclineRequest = vm::declineRequest,
                         onSearchBazarrMissing = vm::searchBazarrMissing,
@@ -646,6 +653,7 @@ private fun ArrDockRoot(
             )
             ArrDockTab.SETTINGS -> SettingsScreen(
                 configs = configs,
+                extraInstances = extraInstances,
                 health = snapshot.health,
                 pollingSeconds = pollingSeconds,
                 autoCheckUpdates = autoCheckUpdates,
@@ -668,6 +676,8 @@ private fun ArrDockRoot(
                 testResult = testResult,
                 testInProgress = testInProgress,
                 onSaveConfig = vm::saveConfig,
+                onSaveExtraInstance = vm::saveExtraInstance,
+                onRemoveExtraInstance = vm::removeExtraInstance,
                 onTestConfig = vm::testConfig,
                 onClearTestResult = vm::clearTestResult,
                 onSetPollingSeconds = vm::setPollingSeconds,
@@ -729,6 +739,26 @@ private fun ArrDockRoot(
                 showJellyfinPickerForUrl = null
             },
             onDismiss = { showJellyfinPickerForUrl = null }
+        )
+    }
+
+    if (showManualImportFromCockpit) {
+        io.github.arrdock.ui.library.ManualImportSheet(
+            candidates = manualImports,
+            isLoading = isLoadingManualImports,
+            seriesList = seriesList,
+            moviesList = moviesList,
+            seasonEpisodes = seasonEpisodes,
+            loadingSeasonKey = loadingSeasonKey,
+            onLoadSeasonEpisodes = vm::loadSeasonEpisodes,
+            defaultSonarrFolder = lastManualImportFolder.ifBlank { seriesList.firstOrNull()?.rootFolderPath.orEmpty() },
+            defaultRadarrFolder = lastManualImportFolder.ifBlank { moviesList.firstOrNull()?.rootFolderPath.orEmpty() },
+            onScan = vm::loadManualImports,
+            onImport = vm::executeManualImport,
+            onDismiss = {
+                showManualImportFromCockpit = false
+                vm.clearManualImports()
+            }
         )
     }
 

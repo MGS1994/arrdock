@@ -1,0 +1,6 @@
+ArrDock v2.1.0 — Multi-Instance, SABnzbd/Transmission, Auto Manual Import & Jellyfin Picker Fix
+
+- Full Multi-Instance Support & v2 Backup Migration: Add extra named Sonarr/Radarr instances (e.g., Sonarr Anime, Radarr 4K) right from Settings → Stack → Extra Instances, with isolated URL caches, seamless background aggregation into Cockpit, and backwards-compatible v1/v2 encrypted JSON backups.
+- Optional Download Clients (SABnzbd & Transmission): Added native optional repositories with Transmission X-Transmission-Session-Id handshake, live health checks, and combined transfer speeds without cluttering the Cockpit layout.
+- Automatic Sonarr/Radarr Manual Import: Queue Warnings now include a 1-tap Manual Import button that automatically resolves files via /api/v3/manualimport?downloadId=<id> (plus remembered folder path fallback) so you just select the episode(s) and tap Import.
+- Jellyfin Client Picker Fix: Fixed MATCH_DEFAULT_ONLY filtering so installed native clients (Official Jellyfin, Afinity, NotJustFin) appear immediately in the picker, plus added an inline app search bar.

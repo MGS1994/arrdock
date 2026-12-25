@@ -13,6 +13,8 @@ import io.github.arrdock.data.jellyfin.JellyfinRepository
 import io.github.arrdock.data.jellyseerr.JellyseerrRepository
 import io.github.arrdock.data.prowlarr.ProwlarrRepository
 import io.github.arrdock.data.qbittorrent.QBittorrentRepository
+import io.github.arrdock.data.sabnzbd.SabnzbdRepository
+import io.github.arrdock.data.transmission.TransmissionRepository
 
 /**
  * Lightweight manual dependency container (no Hilt annotation processing overhead,
@@ -29,6 +31,8 @@ class AppContainer(context: Context) {
     val prowlarrRepository = ProwlarrRepository()
     val jellyseerrRepository = JellyseerrRepository()
     val bazarrRepository = BazarrRepository()
+    val sabnzbdRepository = SabnzbdRepository()
+    val transmissionRepository = TransmissionRepository()
 
     val cockpitAggregator = CockpitAggregator(
         credentialStore = credentialStore,
@@ -38,7 +42,9 @@ class AppContainer(context: Context) {
         jellyfin = jellyfinRepository,
         prowlarr = prowlarrRepository,
         jellyseerr = jellyseerrRepository,
-        bazarr = bazarrRepository
+        bazarr = bazarrRepository,
+        sabnzbd = sabnzbdRepository,
+        transmission = transmissionRepository
     )
 
     val appUpdater = AppUpdater()

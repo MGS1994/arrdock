@@ -21,7 +21,10 @@ import io.github.arrdock.data.jellyfin.JellyfinRepository
 import io.github.arrdock.data.jellyseerr.JellyseerrRepository
 import io.github.arrdock.data.prowlarr.ProwlarrRepository
 import io.github.arrdock.data.qbittorrent.QBittorrentRepository
+import io.github.arrdock.data.sabnzbd.SabnzbdRepository
+import io.github.arrdock.data.transmission.TransmissionRepository
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 data class CockpitSnapshot(
@@ -51,7 +54,9 @@ class CockpitAggregator(
     private val jellyfin: JellyfinRepository,
     private val prowlarr: ProwlarrRepository,
     private val jellyseerr: JellyseerrRepository,
-    private val bazarr: BazarrRepository
+    private val bazarr: BazarrRepository,
+    private val sabnzbd: SabnzbdRepository = SabnzbdRepository(),
+    private val transmission: TransmissionRepository = TransmissionRepository()
 ) {
     suspend fun refresh(): CockpitSnapshot {
         var latest = CockpitSnapshot()
@@ -80,6 +85,12 @@ class CockpitAggregator(
         val prCfg = credentialStore.getConfig(ServiceType.PROWLARR)
         val jsCfg = credentialStore.getConfig(ServiceType.JELLYSEERR)
         val bzCfg = credentialStore.getConfig(ServiceType.BAZARR)
+        val sabCfg = credentialStore.getConfig(ServiceType.SABNZBD)
+        val trCfg = credentialStore.getConfig(ServiceType.TRANSMISSION)
+
+        // Aggregate extra named Sonarr / Radarr instances cleanly behind the scenes
+        val extraSonarr = credentialStore.extraInstances.value.filter { it.type == ServiceType.SONARR && it.isConfigured }
+        val extraRadarr = credentialStore.extraInstances.value.filter { it.type == ServiceType.RADARR && it.isConfigured }
 
         fun updateHealth(type: ServiceType, h: ServiceHealth) {
             emit { snap ->
@@ -94,26 +105,51 @@ class CockpitAggregator(
         val prHealthDef = async { prowlarr.ping(prCfg).also { updateHealth(ServiceType.PROWLARR, it) } }
         val jsHealthDef = async { jellyseerr.ping(jsCfg).also { updateHealth(ServiceType.JELLYSEERR, it) } }
         val bzHealthDef = async { bazarr.ping(bzCfg).also { updateHealth(ServiceType.BAZARR, it) } }
+        val sabHealthDef = async { sabnzbd.ping(sabCfg).also { updateHealth(ServiceType.SABNZBD, it) } }
+        val trHealthDef = async { transmission.ping(trCfg).also { updateHealth(ServiceType.TRANSMISSION, it) } }
+
+        val sabSpeedDef = async { if (sabCfg.isConfigured) sabnzbd.getSpeedBytesPerSec(sabCfg) else 0L }
+        val trSpeedDef = async { if (trCfg.isConfigured) transmission.getTransferSpeeds(trCfg) else (0L to 0L) }
 
         val prStatusDef = async { prowlarr.getHealth(prCfg).also { v -> emit { it.copy(prowlarrHealth = v) } } }
         val jsPendingDef = async { jellyseerr.getPendingRequests(jsCfg).also { v -> emit { it.copy(pendingRequests = v) } } }
         val bzStatusDef = async { bazarr.getStatus(bzCfg).also { v -> emit { it.copy(bazarrStatus = v) } } }
         val jfPulseDef = async { jellyfin.getPulse(jfCfg).also { v -> emit { it.copy(jellyfinPulse = v) } } }
 
-        val sonarrDisksDef = async { sonarr.getDiskSpace(sonarrCfg) }
-        val radarrDisksDef = async { radarr.getDiskSpace(radarrCfg) }
+        val sonarrDisksDef = async {
+            (listOf(sonarrCfg) + extraSonarr).map { cfg -> async { sonarr.getDiskSpace(cfg) } }.awaitAll().flatten()
+        }
+        val radarrDisksDef = async {
+            (listOf(radarrCfg) + extraRadarr).map { cfg -> async { radarr.getDiskSpace(cfg) } }.awaitAll().flatten()
+        }
 
-        val sonarrQueueDef = async { sonarr.getQueueItems(sonarrCfg) }
-        val radarrQueueDef = async { radarr.getQueueItems(radarrCfg) }
-        val sonarrWarningsDef = async { sonarr.getQueueWarnings(sonarrCfg) }
-        val radarrWarningsDef = async { radarr.getQueueWarnings(radarrCfg) }
+        val sonarrQueueDef = async {
+            (listOf(sonarrCfg) + extraSonarr).map { cfg -> async { sonarr.getQueueItems(cfg) } }.awaitAll().flatten()
+        }
+        val radarrQueueDef = async {
+            (listOf(radarrCfg) + extraRadarr).map { cfg -> async { radarr.getQueueItems(cfg) } }.awaitAll().flatten()
+        }
+        val sonarrWarningsDef = async {
+            (listOf(sonarrCfg) + extraSonarr).map { cfg -> async { sonarr.getQueueWarnings(cfg) } }.awaitAll().flatten()
+        }
+        val radarrWarningsDef = async {
+            (listOf(radarrCfg) + extraRadarr).map { cfg -> async { radarr.getQueueWarnings(cfg) } }.awaitAll().flatten()
+        }
 
-        val sonarrChecksDef = async { sonarr.getSystemHealthChecks(sonarrCfg) }
-        val radarrChecksDef = async { radarr.getSystemHealthChecks(radarrCfg) }
+        val sonarrChecksDef = async {
+            (listOf(sonarrCfg) + extraSonarr).map { cfg -> async { sonarr.getSystemHealthChecks(cfg) } }.awaitAll().flatten()
+        }
+        val radarrChecksDef = async {
+            (listOf(radarrCfg) + extraRadarr).map { cfg -> async { radarr.getSystemHealthChecks(cfg) } }.awaitAll().flatten()
+        }
         val prChecksDef = async { prowlarr.getSystemHealthChecks(prCfg) }
 
-        val sonarrCalendarDef = async { sonarr.getUpcomingCalendar(sonarrCfg, 7) }
-        val radarrCalendarDef = async { radarr.getUpcomingCalendar(radarrCfg, 7) }
+        val sonarrCalendarDef = async {
+            (listOf(sonarrCfg) + extraSonarr).map { cfg -> async { sonarr.getUpcomingCalendar(cfg, 7) } }.awaitAll().flatten()
+        }
+        val radarrCalendarDef = async {
+            (listOf(radarrCfg) + extraRadarr).map { cfg -> async { radarr.getUpcomingCalendar(cfg, 7) } }.awaitAll().flatten()
+        }
 
         val sonarrHistoryDef = async { sonarr.getRecentHistory(sonarrCfg, 4) }
         val radarrHistoryDef = async { radarr.getRecentHistory(radarrCfg, 4) }
@@ -129,7 +165,13 @@ class CockpitAggregator(
             torrents to transfer
         }
 
-        val (torrents, transfer) = qbitJob.await()
+        val (torrents, qbitTransfer) = qbitJob.await()
+        val extraSabDl = sabSpeedDef.await()
+        val (extraTrDl, extraTrUl) = trSpeedDef.await()
+        val transfer = qbitTransfer.copy(
+            dlSpeedBytesPerSec = qbitTransfer.dlSpeedBytesPerSec + extraSabDl + extraTrDl,
+            ulSpeedBytesPerSec = qbitTransfer.ulSpeedBytesPerSec + extraTrUl
+        )
 
         // Deduplicate identical mount paths reported by both Sonarr and Radarr
         val disks = (sonarrDisksDef.await() + radarrDisksDef.await())
@@ -143,7 +185,9 @@ class CockpitAggregator(
             ServiceType.JELLYFIN to jfHealthDef.await().copy(loading = false),
             ServiceType.PROWLARR to prHealthDef.await().copy(loading = false),
             ServiceType.JELLYSEERR to jsHealthDef.await().copy(loading = false),
-            ServiceType.BAZARR to bzHealthDef.await().copy(loading = false)
+            ServiceType.BAZARR to bzHealthDef.await().copy(loading = false),
+            ServiceType.SABNZBD to sabHealthDef.await().copy(loading = false),
+            ServiceType.TRANSMISSION to trHealthDef.await().copy(loading = false)
         )
 
         val checks = (sonarrChecksDef.await() + radarrChecksDef.await() + prChecksDef.await())

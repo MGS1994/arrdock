@@ -127,6 +127,7 @@ private enum class AppSubSheet {
 @Composable
 fun SettingsScreen(
     configs: Map<ServiceType, ServiceConfig>,
+    extraInstances: List<ServiceConfig> = emptyList(),
     health: Map<ServiceType, ServiceHealth> = emptyMap(),
     pollingSeconds: Int,
     autoCheckUpdates: Boolean = true,
@@ -149,6 +150,8 @@ fun SettingsScreen(
     testResult: String?,
     testInProgress: Boolean,
     onSaveConfig: (ServiceConfig) -> Unit,
+    onSaveExtraInstance: (ServiceConfig) -> Unit = {},
+    onRemoveExtraInstance: (ServiceType, String) -> Unit = { _, _ -> },
     onTestConfig: (ServiceConfig) -> Unit,
     onClearTestResult: () -> Unit,
     onSetPollingSeconds: (Int) -> Unit,
@@ -192,6 +195,7 @@ fun SettingsScreen(
     var searchQuery by remember { mutableStateOf("") }
 
     var editingService by remember(focusService) { mutableStateOf(focusService) }
+    var editingExtraInstance by remember { mutableStateOf<ServiceConfig?>(null) }
     var openSheet by remember { mutableStateOf<AppSubSheet?>(null) }
     var showClipboardSheet by remember { mutableStateOf(false) }
     var showPassphraseDialog by remember { mutableStateOf(false) }
@@ -528,6 +532,104 @@ fun SettingsScreen(
                                             }
                                         }
                                         if (idx < unconfigured.lastIndex) SettingsDivider()
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (matchesSearch("instance", "multi", "anime", "4k", "sonarr", "radarr")) {
+                        item(key = "stack_extra_instances") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SettingsSectionLabel("EXTRA INSTANCES")
+                                SettingsGroupCard {
+                                    extraInstances.forEachIndexed { idx, inst ->
+                                        val svcColor = serviceAccent(inst.type)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    onClearTestResult()
+                                                    editingExtraInstance = inst
+                                                }
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            ServiceIconTile(icon = serviceIcon(inst.type), tint = svcColor)
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = inst.effectiveLabel,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ObsidianTokens.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = formatHostOnly(inst.baseUrl.ifBlank { inst.remoteBaseUrl }).ifBlank { inst.type.label },
+                                                    fontSize = 11.5.sp,
+                                                    color = ObsidianTokens.TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            StatusPillBadge(text = inst.type.label, color = svcColor, showDot = false)
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChevronRight,
+                                                contentDescription = null,
+                                                tint = ObsidianTokens.TextMuted,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        SettingsDivider()
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = {
+                                                onClearTestResult()
+                                                editingExtraInstance = ServiceConfig(
+                                                    type = ServiceType.SONARR,
+                                                    instanceId = "sonarr_${System.currentTimeMillis() % 100000}",
+                                                    displayName = "Sonarr Anime"
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = ObsidianTokens.CyanDim,
+                                                contentColor = ObsidianTokens.Cyan
+                                            )
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Sonarr", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        FilledTonalButton(
+                                            onClick = {
+                                                onClearTestResult()
+                                                editingExtraInstance = ServiceConfig(
+                                                    type = ServiceType.RADARR,
+                                                    instanceId = "radarr_${System.currentTimeMillis() % 100000}",
+                                                    displayName = "Radarr 4K"
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f),
+                                            colors = ButtonDefaults.filledTonalButtonColors(
+                                                containerColor = ObsidianTokens.AmberDim,
+                                                contentColor = ObsidianTokens.Amber
+                                            )
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("Radarr", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        }
                                     }
                                 }
                             }
@@ -957,6 +1059,33 @@ fun SettingsScreen(
                 onClearTestResult()
                 onSaveConfig(it)
                 editingService = null
+            }
+        )
+    }
+
+    editingExtraInstance?.let { inst ->
+        val isExisting = extraInstances.any { it.type == inst.type && it.instanceId == inst.instanceId }
+        ServiceConfigSheet(
+            initial = inst,
+            isExtraInstance = true,
+            testResult = testResult,
+            testInProgress = testInProgress,
+            onTest = onTestConfig,
+            onDelete = if (isExisting) {
+                {
+                    onClearTestResult()
+                    onRemoveExtraInstance(inst.type, inst.instanceId)
+                    editingExtraInstance = null
+                }
+            } else null,
+            onDismiss = {
+                onClearTestResult()
+                editingExtraInstance = null
+            },
+            onSave = {
+                onClearTestResult()
+                onSaveExtraInstance(it)
+                editingExtraInstance = null
             }
         )
     }
@@ -1663,12 +1792,15 @@ private fun SettingsToggleRow(
 @Composable
 private fun ServiceConfigSheet(
     initial: ServiceConfig,
+    isExtraInstance: Boolean = false,
     testResult: String?,
     testInProgress: Boolean,
     onTest: (ServiceConfig) -> Unit,
+    onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (ServiceConfig) -> Unit
 ) {
+    var displayName by remember { mutableStateOf(initial.displayName) }
     var baseUrl by remember { mutableStateOf(initial.baseUrl) }
     var remoteBaseUrl by remember { mutableStateOf(initial.remoteBaseUrl) }
     var apiKey by remember { mutableStateOf(initial.apiKey) }
@@ -1677,6 +1809,7 @@ private fun ServiceConfigSheet(
     var allowSelfSigned by remember { mutableStateOf(initial.allowSelfSignedTls) }
 
     fun currentDraft() = initial.copy(
+        displayName = displayName.trim(),
         baseUrl = baseUrl.trim(),
         remoteBaseUrl = remoteBaseUrl.trim(),
         apiKey = apiKey.trim(),
@@ -1706,11 +1839,28 @@ private fun ServiceConfigSheet(
             ) {
                 ServiceIconTile(icon = serviceIcon(initial.type), tint = svcColor)
                 Column {
-                    Text("CONFIGURE SERVICE", style = MaterialTheme.typography.labelSmall, color = svcColor)
-                    Text(initial.type.label, style = MaterialTheme.typography.headlineSmall, color = ObsidianTokens.TextPrimary)
+                    Text(
+                        if (isExtraInstance) "EXTRA INSTANCE" else "CONFIGURE SERVICE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = svcColor
+                    )
+                    Text(
+                        if (isExtraInstance && displayName.isNotBlank()) displayName else initial.type.label,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = ObsidianTokens.TextPrimary
+                    )
                 }
             }
             Spacer(Modifier.height(2.dp))
+            if (isExtraInstance) {
+                OutlinedTextField(
+                    value = displayName,
+                    onValueChange = { displayName = it },
+                    label = { Text("Display Name (e.g. Sonarr Anime, Radarr 4K)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
@@ -1725,7 +1875,7 @@ private fun ServiceConfigSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-            if (initial.type == ServiceType.QBITTORRENT) {
+            if (initial.type == ServiceType.QBITTORRENT || initial.type == ServiceType.TRANSMISSION) {
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
@@ -1807,6 +1957,14 @@ private fun ServiceConfigSheet(
                     Text("Save", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+            if (onDelete != null) {
+                TextButton(
+                    onClick = onDelete,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Remove Instance", color = ObsidianTokens.Rose, fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
@@ -1819,6 +1977,8 @@ private fun serviceIcon(type: ServiceType): ImageVector = when (type) {
     ServiceType.PROWLARR -> Icons.Rounded.ManageSearch
     ServiceType.JELLYSEERR -> Icons.Rounded.AutoAwesome
     ServiceType.BAZARR -> Icons.Rounded.Subtitles
+    ServiceType.SABNZBD -> Icons.Rounded.Download
+    ServiceType.TRANSMISSION -> Icons.Rounded.Download
 }
 
 private fun serviceAccent(type: ServiceType): Color = when (type) {
@@ -1829,6 +1989,8 @@ private fun serviceAccent(type: ServiceType): Color = when (type) {
     ServiceType.PROWLARR -> ObsidianTokens.Emerald
     ServiceType.JELLYSEERR -> ObsidianTokens.Violet
     ServiceType.BAZARR -> ObsidianTokens.Amber
+    ServiceType.SABNZBD -> ObsidianTokens.Amber
+    ServiceType.TRANSMISSION -> ObsidianTokens.Rose
 }
 
 private fun serviceSubtitle(type: ServiceType): String = when (type) {
@@ -1839,6 +2001,8 @@ private fun serviceSubtitle(type: ServiceType): String = when (type) {
     ServiceType.PROWLARR -> "Indexer manager"
     ServiceType.JELLYSEERR -> "Request manager"
     ServiceType.BAZARR -> "Subtitle manager"
+    ServiceType.SABNZBD -> "Usenet download client"
+    ServiceType.TRANSMISSION -> "BitTorrent download client"
 }
 
 private fun formatHostOnly(raw: String): String =

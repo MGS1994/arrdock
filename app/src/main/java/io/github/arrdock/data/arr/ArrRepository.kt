@@ -58,7 +58,8 @@ class ArrRepository(private val type: ServiceType) {
     ): ApiResult<String> {
         val candidates = config.candidateUrls()
         if (candidates.isEmpty()) return ApiResult.Error("${type.label} URL is empty")
-        val urls = NetworkFactory.orderedUrls(type.name, candidates)
+        val cacheKey = if (config.instanceId == "default") type.name else "${type.name}:${config.instanceId}"
+        val urls = NetworkFactory.orderedUrls(cacheKey, candidates)
         val connectTimeout = if (urls.size > 1) 2L else 10L
         var lastError: ApiResult.Error = ApiResult.Error("Network error")
         for (base in urls) {
@@ -77,13 +78,13 @@ class ArrRepository(private val type: ServiceType) {
                 }
             }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
             if (result is ApiResult.Success) {
-                NetworkFactory.markWorkingUrl(type.name, base)
+                NetworkFactory.markWorkingUrl(cacheKey, base)
                 return result
             }
             lastError = result as ApiResult.Error
             // Don't retry auth errors (401/403) against fallback URL
             if (lastError.code == 401 || lastError.code == 403) {
-                NetworkFactory.markWorkingUrl(type.name, base)
+                NetworkFactory.markWorkingUrl(cacheKey, base)
                 return lastError
             }
         }
@@ -195,7 +196,9 @@ class ArrRepository(private val type: ServiceType) {
                         title = rec.title.ifBlank { "Unknown item" },
                         status = rec.status.orEmpty(),
                         trackedStatus = rec.trackedDownloadStatus.orEmpty(),
-                        message = msg
+                        message = msg,
+                        downloadId = rec.downloadId?.takeIf { it.isNotBlank() },
+                        outputPath = rec.outputPath?.takeIf { it.isNotBlank() }
                     )
                 }
             }.getOrDefault(emptyList())
@@ -889,55 +892,67 @@ class ArrRepository(private val type: ServiceType) {
         withContext(Dispatchers.IO) {
             if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
             val encoded = URLEncoder.encode(folder.trim(), "UTF-8")
-            when (val res = get(config, "/api/v3/manualimport?folder=$encoded&filterExistingFiles=true")) {
-                is ApiResult.Success -> runCatching {
-                    val arr = json.parseToJsonElement(res.data).jsonArray
-                    val items = arr.take(50).mapNotNull { el ->
-                        val obj = el.jsonObject
-                        val path = obj["path"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                        val id = obj["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: path.hashCode()
-                        val relPath = obj["relativePath"]?.jsonPrimitive?.contentOrNull ?: path
-                        val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: relPath.substringAfterLast('/')
-                        val quality = obj["quality"]?.jsonObject
-                            ?.get("quality")?.jsonObject
-                            ?.get("name")?.jsonPrimitive?.contentOrNull ?: "Unknown"
-                        val size = obj["size"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
-                        val rejections = obj["rejections"]?.jsonArray?.mapNotNull { r ->
-                            r.jsonObject["reason"]?.jsonPrimitive?.contentOrNull
-                        }.orEmpty()
-                        val seriesObj = obj["series"]?.jsonObject
-                        val movieObj = obj["movie"]?.jsonObject
-                        val epIds = obj["episodes"]?.jsonArray?.mapNotNull { e ->
-                            e.jsonObject["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                        }.orEmpty()
-                        val targetLabel = when {
-                            seriesObj != null -> {
-                                val st = seriesObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                                val epCount = epIds.size
-                                if (epCount > 0) "$st ($epCount ep)" else st
-                            }
-                            movieObj != null -> movieObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                            else -> "Unmatched"
+            parseManualImportResponse(get(config, "/api/v3/manualimport?folder=$encoded&filterExistingFiles=true"))
+        }
+
+    suspend fun getManualImportsByDownloadId(
+        config: ServiceConfig,
+        downloadId: String
+    ): ApiResult<List<ManualImportCandidate>> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
+        val encoded = URLEncoder.encode(downloadId.trim(), "UTF-8")
+        parseManualImportResponse(get(config, "/api/v3/manualimport?downloadId=$encoded&filterExistingFiles=true"))
+    }
+
+    private fun parseManualImportResponse(res: ApiResult<String>): ApiResult<List<ManualImportCandidate>> =
+        when (res) {
+            is ApiResult.Success -> runCatching {
+                val arr = json.parseToJsonElement(res.data).jsonArray
+                val items = arr.take(50).mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val path = obj["path"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: path.hashCode()
+                    val relPath = obj["relativePath"]?.jsonPrimitive?.contentOrNull ?: path
+                    val name = obj["name"]?.jsonPrimitive?.contentOrNull ?: relPath.substringAfterLast('/')
+                    val quality = obj["quality"]?.jsonObject
+                        ?.get("quality")?.jsonObject
+                        ?.get("name")?.jsonPrimitive?.contentOrNull ?: "Unknown"
+                    val size = obj["size"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong() ?: 0L
+                    val rejections = obj["rejections"]?.jsonArray?.mapNotNull { r ->
+                        r.jsonObject["reason"]?.jsonPrimitive?.contentOrNull
+                    }.orEmpty()
+                    val seriesObj = obj["series"]?.jsonObject
+                    val movieObj = obj["movie"]?.jsonObject
+                    val epIds = obj["episodes"]?.jsonArray?.mapNotNull { e ->
+                        e.jsonObject["id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                    }.orEmpty()
+                    val targetLabel = when {
+                        seriesObj != null -> {
+                            val st = seriesObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                            val epCount = epIds.size
+                            if (epCount > 0) "$st ($epCount ep)" else st
                         }
-                        ManualImportCandidate(
-                            id = id,
-                            source = type,
-                            path = path,
-                            relativePath = relPath,
-                            name = name,
-                            quality = quality,
-                            sizeBytes = size,
-                            rejections = rejections,
-                            seriesId = seriesObj?.get("id")?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
-                            movieId = movieObj?.get("id")?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
-                            episodeIds = epIds,
-                            targetLabel = targetLabel
-                        )
+                        movieObj != null -> movieObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        else -> "Unmatched"
                     }
-                    ApiResult.Success(items, res.latencyMs)
-                }.getOrElse { ApiResult.Error("Failed to parse manual import files") }
-                is ApiResult.Error -> res
-            }
+                    ManualImportCandidate(
+                        id = id,
+                        source = type,
+                        path = path,
+                        relativePath = relPath,
+                        name = name,
+                        quality = quality,
+                        sizeBytes = size,
+                        rejections = rejections,
+                        seriesId = seriesObj?.get("id")?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                        movieId = movieObj?.get("id")?.jsonPrimitive?.contentOrNull?.toIntOrNull(),
+                        episodeIds = epIds,
+                        targetLabel = targetLabel
+                    )
+                }
+                ApiResult.Success(items, res.latencyMs)
+            }.getOrElse { ApiResult.Error("Failed to parse manual import files") }
+            is ApiResult.Error -> res
         }
 
     suspend fun executeManualImport(
@@ -1110,6 +1125,8 @@ class ArrRepository(private val type: ServiceType) {
         val title: String = "",
         val status: String? = null,
         val trackedDownloadStatus: String? = null,
+        val downloadId: String? = null,
+        val outputPath: String? = null,
         val statusMessages: List<ArrStatusMessageDto> = emptyList()
     )
 

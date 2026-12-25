@@ -10,7 +10,9 @@ enum class ServiceType(val label: String, val defaultPort: Int) {
     JELLYFIN("Jellyfin", 8096),
     PROWLARR("Prowlarr", 9696),
     JELLYSEERR("Jellyseerr", 5055),
-    BAZARR("Bazarr", 6767)
+    BAZARR("Bazarr", 6767),
+    SABNZBD("SABnzbd", 8080),
+    TRANSMISSION("Transmission", 9091)
 }
 
 @Serializable
@@ -125,9 +127,12 @@ data class ServiceConfig(
     val instanceId: String = "default",
     val displayName: String = ""
 ) {
+    val effectiveLabel: String
+        get() = displayName.trim().ifBlank { type.label }
+
     val isConfigured: Boolean
         get() = enabled && (baseUrl.isNotBlank() || remoteBaseUrl.isNotBlank()) && when (type) {
-            ServiceType.QBITTORRENT -> true
+            ServiceType.QBITTORRENT, ServiceType.TRANSMISSION -> true
             else -> apiKey.isNotBlank()
         }
 
@@ -255,7 +260,9 @@ data class ArrQueueWarning(
     val title: String,
     val status: String,
     val trackedStatus: String,
-    val message: String?
+    val message: String?,
+    val downloadId: String? = null,
+    val outputPath: String? = null
 )
 
 data class LiveQueueItem(

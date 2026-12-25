@@ -22,13 +22,15 @@ import java.security.KeyStore
 @Keep
 @Serializable
 internal data class BackupPayload(
-    val version: Int = 1,
+    val version: Int = 2,
     val pollingIntervalSeconds: Int = 5,
-    val services: List<ServiceConfig> = emptyList()
+    val services: List<ServiceConfig> = emptyList(),
+    val extraInstances: List<ServiceConfig> = emptyList()
 )
 
 interface CredentialStore {
     val configs: StateFlow<Map<ServiceType, ServiceConfig>>
+    val extraInstances: StateFlow<List<ServiceConfig>>
     val pollingIntervalSeconds: StateFlow<Int>
     val autoCheckUpdates: StateFlow<Boolean>
     val appLockEnabled: StateFlow<Boolean>
@@ -41,11 +43,14 @@ interface CredentialStore {
     val freeSpacePauseGb: StateFlow<Int>
     val freeSpaceUseAltSpeed: StateFlow<Boolean>
     val defaultJellyfinPackage: StateFlow<String>
+    val lastManualImportFolder: StateFlow<String>
     val cockpitCardOrder: StateFlow<List<CockpitCardId>>
     val hiddenCockpitCards: StateFlow<Set<CockpitCardId>>
 
     fun getConfig(type: ServiceType): ServiceConfig
     fun saveConfig(config: ServiceConfig)
+    fun saveExtraInstance(config: ServiceConfig)
+    fun removeExtraInstance(type: ServiceType, instanceId: String)
     fun setPollingIntervalSeconds(seconds: Int)
     fun setAutoCheckUpdates(enabled: Boolean)
     fun setAppLockEnabled(enabled: Boolean)
@@ -58,6 +63,7 @@ interface CredentialStore {
     fun setFreeSpacePauseGb(gb: Int)
     fun setFreeSpaceUseAltSpeed(useAltSpeed: Boolean)
     fun setDefaultJellyfinPackage(packageName: String)
+    fun setLastManualImportFolder(folder: String)
     fun setCockpitCardOrder(order: List<CockpitCardId>)
     fun setCockpitCardHidden(card: CockpitCardId, hidden: Boolean)
     fun exportJson(passphrase: String? = null): String
@@ -81,6 +87,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
 
     private val _configs = MutableStateFlow(loadAllConfigs())
     override val configs: StateFlow<Map<ServiceType, ServiceConfig>> = _configs.asStateFlow()
+
+    private val _extraInstances = MutableStateFlow(loadExtraInstances())
+    override val extraInstances: StateFlow<List<ServiceConfig>> = _extraInstances.asStateFlow()
 
     private val _pollingIntervalSeconds = MutableStateFlow(prefs.getInt(KEY_POLL_SECONDS, 5))
     override val pollingIntervalSeconds: StateFlow<Int> = _pollingIntervalSeconds.asStateFlow()
@@ -130,6 +139,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
     private val _defaultJellyfinPackage = MutableStateFlow(prefs.getString(KEY_JELLYFIN_CLIENT_PKG, "") ?: "")
     override val defaultJellyfinPackage: StateFlow<String> = _defaultJellyfinPackage.asStateFlow()
 
+    private val _lastManualImportFolder = MutableStateFlow(prefs.getString(KEY_LAST_IMPORT_FOLDER, "") ?: "")
+    override val lastManualImportFolder: StateFlow<String> = _lastManualImportFolder.asStateFlow()
+
     private val _cockpitCardOrder = MutableStateFlow(loadCardOrder())
     override val cockpitCardOrder: StateFlow<List<CockpitCardId>> = _cockpitCardOrder.asStateFlow()
 
@@ -144,6 +156,21 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         // commit() guarantees synchronous disk flush so quick app close never drops credentials.
         prefs.edit().putString(keyFor(config.type), encoded).commit()
         _configs.value = _configs.value.toMutableMap().apply { put(config.type, config) }
+    }
+
+    override fun saveExtraInstance(config: ServiceConfig) {
+        val normalizedId = config.instanceId.trim().ifBlank { "inst_${System.currentTimeMillis()}" }
+        val updated = config.copy(instanceId = normalizedId)
+        val next = _extraInstances.value
+            .filterNot { it.type == updated.type && it.instanceId == updated.instanceId } + updated
+        prefs.edit().putString(KEY_EXTRA_INSTANCES, json.encodeToString(next)).commit()
+        _extraInstances.value = next
+    }
+
+    override fun removeExtraInstance(type: ServiceType, instanceId: String) {
+        val next = _extraInstances.value.filterNot { it.type == type && it.instanceId == instanceId }
+        prefs.edit().putString(KEY_EXTRA_INSTANCES, json.encodeToString(next)).commit()
+        _extraInstances.value = next
     }
 
     override fun setPollingIntervalSeconds(seconds: Int) {
@@ -209,6 +236,12 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _defaultJellyfinPackage.value = cleaned
     }
 
+    override fun setLastManualImportFolder(folder: String) {
+        val cleaned = folder.trim()
+        prefs.edit().putString(KEY_LAST_IMPORT_FOLDER, cleaned).commit()
+        _lastManualImportFolder.value = cleaned
+    }
+
     override fun setCockpitCardOrder(order: List<CockpitCardId>) {
         val normalized = (order + CockpitCardId.entries).distinct()
         prefs.edit().putString(KEY_COCKPIT_ORDER, normalized.joinToString(",") { it.name }).commit()
@@ -224,9 +257,10 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
 
     override fun exportJson(passphrase: String?): String {
         val payload = BackupPayload(
-            version = 1,
+            version = 2,
             pollingIntervalSeconds = _pollingIntervalSeconds.value,
-            services = ServiceType.entries.map { getConfig(it) }
+            services = ServiceType.entries.map { getConfig(it) },
+            extraInstances = _extraInstances.value
         )
         val plain = prettyJson.encodeToString(payload)
         return if (!passphrase.isNullOrBlank()) {
@@ -245,8 +279,9 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         }
         val payload = json.decodeFromString<BackupPayload>(decoded)
         payload.services.forEach { saveConfig(it) }
+        payload.extraInstances.forEach { saveExtraInstance(it) }
         setPollingIntervalSeconds(payload.pollingIntervalSeconds)
-        payload.services.count { it.baseUrl.isNotBlank() || it.remoteBaseUrl.isNotBlank() }
+        (payload.services + payload.extraInstances).count { it.baseUrl.isNotBlank() || it.remoteBaseUrl.isNotBlank() }
     }
 
     override fun getLastProfileId(type: ServiceType): Int? {
@@ -278,9 +313,17 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         _freeSpacePauseGb.value = 0
         _freeSpaceUseAltSpeed.value = true
         _defaultJellyfinPackage.value = ""
+        _lastManualImportFolder.value = ""
+        _extraInstances.value = emptyList()
         _oledPureBlack.value = false
         _cockpitCardOrder.value = CockpitCardId.entries.toList()
         _hiddenCockpitCards.value = emptySet()
+    }
+
+    private fun loadExtraInstances(): List<ServiceConfig> {
+        val raw = prefs.getString(KEY_EXTRA_INSTANCES, null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<ServiceConfig>>(raw) }.getOrDefault(emptyList())
     }
 
     private fun loadCardOrder(): List<CockpitCardId> {
@@ -313,6 +356,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
 
     companion object {
         private const val PREFS_FILE = "arrdock_secure_vault"
+        private const val KEY_EXTRA_INSTANCES = "extra_service_instances"
         private const val KEY_POLL_SECONDS = "poll_interval_seconds"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_APP_LOCK = "app_lock_enabled"
@@ -325,6 +369,7 @@ class EncryptedCredentialStore(context: Context) : CredentialStore {
         private const val KEY_FREE_SPACE_GB = "free_space_pause_gb"
         private const val KEY_FREE_SPACE_ALT_SPEED = "free_space_use_alt_speed"
         private const val KEY_JELLYFIN_CLIENT_PKG = "default_jellyfin_package"
+        private const val KEY_LAST_IMPORT_FOLDER = "last_manual_import_folder"
         private const val KEY_COCKPIT_ORDER = "cockpit_card_order"
         private const val KEY_COCKPIT_HIDDEN = "cockpit_card_hidden"
 

@@ -43,6 +43,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val container = (application as ArrDockApp).container
 
     val configs: StateFlow<Map<ServiceType, ServiceConfig>> = container.credentialStore.configs
+    val extraInstances: StateFlow<List<ServiceConfig>> = container.credentialStore.extraInstances
     val pollingSeconds: StateFlow<Int> = container.credentialStore.pollingIntervalSeconds
     val autoCheckUpdates: StateFlow<Boolean> = container.credentialStore.autoCheckUpdates
     val appLockEnabled: StateFlow<Boolean> = container.credentialStore.appLockEnabled
@@ -55,6 +56,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val freeSpacePauseGb: StateFlow<Int> = container.credentialStore.freeSpacePauseGb
     val freeSpaceUseAltSpeed: StateFlow<Boolean> = container.credentialStore.freeSpaceUseAltSpeed
     val defaultJellyfinPackage: StateFlow<String> = container.credentialStore.defaultJellyfinPackage
+    val lastManualImportFolder: StateFlow<String> = container.credentialStore.lastManualImportFolder
     val cockpitCardOrder: StateFlow<List<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.cockpitCardOrder
     val hiddenCockpitCards: StateFlow<Set<io.github.arrdock.core.model.CockpitCardId>> = container.credentialStore.hiddenCockpitCards
     val posterLoader: PosterLoader = container.posterLoader
@@ -905,6 +907,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ServiceType.PROWLARR -> container.prowlarrRepository.ping(config)
                 ServiceType.JELLYSEERR -> container.jellyseerrRepository.ping(config)
                 ServiceType.BAZARR -> container.bazarrRepository.ping(config)
+                ServiceType.SABNZBD -> container.sabnzbdRepository.ping(config)
+                ServiceType.TRANSMISSION -> container.transmissionRepository.ping(config)
             }
             _testResult.value = if (health.online) {
                 val ver = health.version?.takeIf { it.isNotBlank() }?.let { " • v$it" }.orEmpty()
@@ -923,6 +927,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveConfig(config: ServiceConfig) {
         NetworkFactory.clearWorkingUrl(config.type.name)
         container.credentialStore.saveConfig(config)
+        refresh(manual = false)
+    }
+
+    fun saveExtraInstance(config: ServiceConfig) {
+        NetworkFactory.clearWorkingUrl("${config.type.name}:${config.instanceId}")
+        container.credentialStore.saveExtraInstance(config)
+        refresh(manual = false)
+    }
+
+    fun removeExtraInstance(type: ServiceType, instanceId: String) {
+        NetworkFactory.clearWorkingUrl("${type.name}:$instanceId")
+        container.credentialStore.removeExtraInstance(type, instanceId)
         refresh(manual = false)
     }
 
@@ -1380,6 +1396,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadManualImports(source: ServiceType, folder: String) {
         if (folder.isBlank()) return
+        container.credentialStore.setLastManualImportFolder(folder)
         viewModelScope.launch {
             _isLoadingManualImports.value = true
             val repo = if (source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
@@ -1387,6 +1404,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (val res = repo.getManualImports(cfg, folder)) {
                 is ApiResult.Success -> _manualImports.value = res.data
                 is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+            _isLoadingManualImports.value = false
+        }
+    }
+
+    fun loadManualImportsForWarning(warning: ArrQueueWarning) {
+        viewModelScope.launch {
+            _isLoadingManualImports.value = true
+            val repo = if (warning.source == ServiceType.SONARR) container.sonarrRepository else container.radarrRepository
+            val cfg = container.credentialStore.getConfig(warning.source)
+            val res = when {
+                !warning.downloadId.isNullOrBlank() -> repo.getManualImportsByDownloadId(cfg, warning.downloadId)
+                !warning.outputPath.isNullOrBlank() -> repo.getManualImports(cfg, warning.outputPath)
+                else -> {
+                    val saved = container.credentialStore.lastManualImportFolder.value
+                    if (saved.isNotBlank()) repo.getManualImports(cfg, saved)
+                    else ApiResult.Error("No download path found — enter a folder and tap Scan.")
+                }
+            }
+            when (res) {
+                is ApiResult.Success -> _manualImports.value = res.data
+                is ApiResult.Error -> _errorMessage.value = res.message
             }
             _isLoadingManualImports.value = false
         }

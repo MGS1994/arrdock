@@ -120,7 +120,7 @@ object JellyfinLauncher {
             Intent.ACTION_VIEW,
             Uri.parse(sampleUrl?.takeIf { it.startsWith("http") } ?: "https://example.com")
         )
-        val httpResolves = queryActivitiesCompat(pm, viewIntent)
+        val httpResolves = queryActivitiesCompat(pm, viewIntent, PackageManager.MATCH_DEFAULT_ONLY)
         httpResolves.forEach { info ->
             val pkg = info.activityInfo?.packageName ?: return@forEach
             if (pkg == selfPkg) return@forEach
@@ -135,8 +135,11 @@ object JellyfinLauncher {
             )
         }
 
+        // Important: use flags = 0 (NOT MATCH_DEFAULT_ONLY) because LAUNCHER activities
+        // rarely declare CATEGORY_DEFAULT. Passing MATCH_DEFAULT_ONLY hides native apps
+        // like Official Jellyfin, Afinity, and NotJustFin.
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        queryActivitiesCompat(pm, launcherIntent).forEach { info ->
+        queryActivitiesCompat(pm, launcherIntent, 0).forEach { info ->
             val pkg = info.activityInfo?.packageName ?: return@forEach
             if (pkg == selfPkg) return@forEach
             val label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(pkg)
@@ -165,13 +168,13 @@ object JellyfinLauncher {
         return matchKeywords.any { kw -> lowerPkg.contains(kw) || lowerLabel.contains(kw) }
     }
 
-    private fun queryActivitiesCompat(pm: PackageManager, intent: Intent) =
+    private fun queryActivitiesCompat(pm: PackageManager, intent: Intent, flags: Int) =
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(flags.toLong()))
             } else {
                 @Suppress("DEPRECATION")
-                pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                pm.queryIntentActivities(intent, flags)
             }
         }.getOrDefault(emptyList())
 
@@ -223,8 +226,14 @@ fun JellyfinClientPickerSheet(
 ) {
     val context = LocalContext.current
     val allClients = remember(sampleUrl) { JellyfinLauncher.discoverClients(context, sampleUrl) }
-    val recommended = remember(allClients) { allClients.filter { it.isRecommended } }
-    val others = remember(allClients) { allClients.filterNot { it.isRecommended } }
+    var searchQuery by remember { mutableStateOf("") }
+    val q = searchQuery.trim().lowercase()
+    val filteredClients = remember(allClients, q) {
+        if (q.isBlank()) allClients
+        else allClients.filter { it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q) }
+    }
+    val recommended = remember(filteredClients) { filteredClients.filter { it.isRecommended } }
+    val others = remember(filteredClients) { filteredClients.filterNot { it.isRecommended } }
 
     var rememberDefault by remember { mutableStateOf(defaultRemember) }
     var showOtherApps by remember { mutableStateOf(recommended.isEmpty()) }
@@ -246,6 +255,18 @@ fun JellyfinClientPickerSheet(
                 Text(title, style = MaterialTheme.typography.headlineSmall, color = ObsidianTokens.TextPrimary)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextSecondary)
             }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = {
+                    searchQuery = it
+                    if (it.isNotBlank()) showOtherApps = true
+                },
+                placeholder = { Text("Search installed apps (e.g. NotJustFin, Afinity)…", fontSize = 12.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (!showAskOption) {
                 Surface(
