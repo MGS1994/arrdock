@@ -1,1 +1,1 @@
-Privacy-first Obsidian Bento remote for Sonarr, Radarr, qBittorrent & Jellyfin
+Privacy-first Android cockpit for Sonarr, Radarr, qBittorrent, Jellyfin & more

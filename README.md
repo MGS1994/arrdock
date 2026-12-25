@@ -2,7 +2,8 @@
 
 # ArrDock
 
-**A fast, privacy-first Obsidian Bento cockpit for Sonarr, Radarr, qBittorrent, Jellyfin & Prowlarr.**
+**Your self-hosted media stack, docked in obsidian.**  
+*A fast, privacy-first Android cockpit for Sonarr, Radarr, qBittorrent, Jellyfin, Prowlarr, Jellyseerr & Bazarr.*
 
 [![Android CI](https://github.com/MGS1994/arrdock/actions/workflows/ci.yml/badge.svg)](https://github.com/MGS1994/arrdock/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/MGS1994/arrdock?color=22D3EE&label=Release)](https://github.com/MGS1994/arrdock/releases/latest)
@@ -18,11 +19,11 @@
 
 ## Overview
 
-**ArrDock** brings the core controls of a self-hosted media stack into one lightweight (~2.46 MB R8-minified), dark-mode Android cockpit — crafted in an **Obsidian Bento 3.0** design language (`#05070C` deep OLED canvas, ambient radial accent glow, glass top-edge hairline cards, floating pill navigation bar, smooth Bezier sparklines, and tabular numerals so live stats never jitter).
+**ArrDock** brings your entire self-hosted media stack into one lightweight (~2.6 MB R8-minified), dark-mode Android cockpit — crafted in **Obsidian Bento 3.0** (`#05070C` deep canvas or `#000000` pure OLED black, ambient radial glow, glass hairline cards, floating pill navigation, interactive Bezier sparklines, and tabular numerals so live stats never jitter).
 
 ## Features (`v2.0.2`)
 
-### Obsidian Bento 2.0 Cockpit
+### Obsidian Bento 3.0 Cockpit
 - **Unified Hero Command Card** — Live ↓/↑ speeds, rolling 30-sample sparkline, 1-tap **Pause/Play All** & **Alt-Speed (Turtle Mode)** pills, and an embedded 4-service live latency strip.
 - **Seamless Silent Background Refresh** — Lifecycle-aware polling (pauses in `ON_STOP`), updates numbers and sparkline smoothly in place, and surfaces a subtle `Updated` pill on manual pull-to-refresh.
 - **Dual-URL Auto-Switching (LAN ↔ Tailscale/Remote)** — Configure a Local URL and an optional Remote/Fallback URL per service with 2s LAN probing and `ConnectivityManager.NetworkCallback` reset.
