@@ -500,7 +500,10 @@ data class LibrarySeries(
     val posterUrl: String?,
     val fallbackPosterUrl: String? = null,
     val seasons: List<SeasonSummary>,
-    val tags: List<Int> = emptyList()
+    val tags: List<Int> = emptyList(),
+    val path: String = "",
+    val seasonFolder: Boolean = true,
+    val seriesType: String = "standard"
 ) {
     val completionFraction: Float
         get() = if (totalEpisodeCount > 0) (episodeFileCount.toFloat() / totalEpisodeCount.toFloat()).coerceIn(0f, 1f) else 0f

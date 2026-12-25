@@ -338,6 +338,9 @@ class ArrRepository(private val type: ServiceType) {
                         posterUrl = extractPosterUrl(s.images, config, preferLocal = true),
                         fallbackPosterUrl = extractPosterUrl(s.images, config, preferLocal = false),
                         tags = s.tags,
+                        path = s.path,
+                        seasonFolder = s.seasonFolder,
+                        seriesType = s.seriesType?.takeIf { it.isNotBlank() } ?: "standard",
                         seasons = s.seasons.filter { it.seasonNumber > 0 }.map { sea ->
                             val seaStats = sea.statistics
                             SeasonSummary(
@@ -447,7 +450,7 @@ class ArrRepository(private val type: ServiceType) {
                                 episodeNumber = ep.episodeNumber,
                                 title = ep.title.ifBlank { "Episode ${ep.episodeNumber}" },
                                 airDate = ep.airDate,
-                                hasFile = ep.hasFile,
+                                hasFile = ep.hasFile || ep.episodeFileId > 0,
                                 monitored = ep.monitored,
                                 overview = ep.overview
                             )
@@ -569,6 +572,44 @@ class ArrRepository(private val type: ServiceType) {
             }
         }
 
+    suspend fun updateSeries(
+        config: ServiceConfig,
+        seriesId: Int,
+        monitored: Boolean,
+        seasonFolder: Boolean,
+        qualityProfileId: Int,
+        seriesType: String,
+        path: String,
+        moveFiles: Boolean
+    ): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("Sonarr is not configured")
+        val existing = get(config, "/api/v3/series/$seriesId")
+        val currentJson = when (existing) {
+            is ApiResult.Success -> existing.data
+            is ApiResult.Error -> return@withContext existing
+        }
+        val updated = runCatching {
+            val obj = json.parseToJsonElement(currentJson).jsonObject.toMutableMap()
+            obj["monitored"] = kotlinx.serialization.json.JsonPrimitive(monitored)
+            obj["seasonFolder"] = kotlinx.serialization.json.JsonPrimitive(seasonFolder)
+            if (qualityProfileId > 0) {
+                obj["qualityProfileId"] = kotlinx.serialization.json.JsonPrimitive(qualityProfileId)
+            }
+            if (seriesType.isNotBlank()) {
+                obj["seriesType"] = kotlinx.serialization.json.JsonPrimitive(seriesType)
+            }
+            val cleanedPath = path.trim()
+            if (cleanedPath.isNotBlank()) {
+                obj["path"] = kotlinx.serialization.json.JsonPrimitive(cleanedPath)
+            }
+            JsonObject(obj).toString()
+        }.getOrElse { return@withContext ApiResult.Error("Failed to prepare series update") }
+        when (val res = put(config, "/api/v3/series/$seriesId?moveFiles=$moveFiles", updated)) {
+            is ApiResult.Success -> ApiResult.Success(Unit)
+            is ApiResult.Error -> res
+        }
+    }
+
     suspend fun getUpcomingCalendar(config: ServiceConfig, daysAhead: Int = 7): List<CalendarEntry> =
         withContext(Dispatchers.IO) {
             if (!config.isConfigured) return@withContext emptyList()
@@ -616,13 +657,20 @@ class ArrRepository(private val type: ServiceType) {
             }
         }
 
-    suspend fun getReleases(config: ServiceConfig, episodeId: Int? = null, movieId: Int? = null): ApiResult<List<ReleaseCandidate>> =
+    suspend fun getReleases(
+        config: ServiceConfig,
+        episodeId: Int? = null,
+        movieId: Int? = null,
+        seriesId: Int? = null,
+        seasonNumber: Int? = null
+    ): ApiResult<List<ReleaseCandidate>> =
         withContext(Dispatchers.IO) {
             if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
             val query = when {
                 episodeId != null -> "episodeId=$episodeId"
+                seriesId != null && seasonNumber != null -> "seriesId=$seriesId&seasonNumber=$seasonNumber"
                 movieId != null -> "movieId=$movieId"
-                else -> return@withContext ApiResult.Error("Missing episodeId or movieId")
+                else -> return@withContext ApiResult.Error("Missing episodeId, seasonNumber, or movieId")
             }
             when (val res = get(config, "/api/v3/release?$query")) {
                 is ApiResult.Success -> runCatching {
@@ -1052,6 +1100,7 @@ class ArrRepository(private val type: ServiceType) {
         val title: String = "",
         val airDate: String? = null,
         val hasFile: Boolean = false,
+        val episodeFileId: Int = 0,
         val monitored: Boolean = false,
         val overview: String? = null
     )
@@ -1067,6 +1116,9 @@ class ArrRepository(private val type: ServiceType) {
         val monitored: Boolean = false,
         val qualityProfileId: Int = 0,
         val rootFolderPath: String = "",
+        val path: String = "",
+        val seasonFolder: Boolean = true,
+        val seriesType: String? = null,
         val statistics: SonarrStatsDto? = null,
         val seasons: List<SonarrSeasonDto> = emptyList(),
         val images: JsonArray? = null,

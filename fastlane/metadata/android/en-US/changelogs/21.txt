@@ -1,0 +1,5 @@
+ArrDock v2.1.1 — Episode Status Fix, Season Interactive Search & Edit Series
+
+- Live Episode Status Fix: Fixed stale episode cache causing downloaded episodes to keep displaying "Missing" when the Season header already showed 12/12 eps on disk. Silently re-fetches on expand / file count change, checks hasFile || episodeFileId > 0, and clears cache on Refresh/Rescan.
+- Interactive Search for Seasons: Added a 1-tap Interactive Search button on every Season header row querying /api/v3/release?seriesId=...&seasonNumber=... with Custom Format scores, rejections, and 1-tap Grab.
+- Edit Series & Folder Path: Added an Edit sheet inside Series Details (matching Sonarr's Edit dialog) to change Monitored, Use Season Folder, Quality Profile, Series Type (Standard/Daily/Anime), editable Folder Path (with root-folder chips), and optional Move Files toggle.

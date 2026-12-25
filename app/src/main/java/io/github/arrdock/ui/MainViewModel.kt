@@ -369,6 +369,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun loadSeasonReleases(series: LibrarySeries, seasonNumber: Int) {
+        releasesSource = ServiceType.SONARR
+        _releasesTitle.value = "${series.title} • Season $seasonNumber"
+        _releases.value = emptyList()
+        viewModelScope.launch {
+            _isLoadingReleases.value = true
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.getReleases(cfg, seriesId = series.id, seasonNumber = seasonNumber)) {
+                is ApiResult.Success -> _releases.value = res.data
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+            _isLoadingReleases.value = false
+        }
+    }
+
+    fun updateSeriesDetails(
+        series: LibrarySeries,
+        monitored: Boolean,
+        seasonFolder: Boolean,
+        qualityProfileId: Int,
+        seriesType: String,
+        path: String,
+        moveFiles: Boolean
+    ) {
+        viewModelScope.launch {
+            val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
+            when (val res = container.sonarrRepository.updateSeries(
+                config = cfg,
+                seriesId = series.id,
+                monitored = monitored,
+                seasonFolder = seasonFolder,
+                qualityProfileId = qualityProfileId,
+                seriesType = seriesType,
+                path = path,
+                moveFiles = moveFiles
+            )) {
+                is ApiResult.Success -> {
+                    _libraryStatus.value = "Updated ${series.title}" + if (moveFiles) " (moving files)" else ""
+                    _seasonEpisodes.value = _seasonEpisodes.value.filterKeys { !it.startsWith("${series.id}:") }
+                    loadLibrary()
+                }
+                is ApiResult.Error -> _libraryStatus.value = res.message
+            }
+        }
+    }
+
     fun loadMovieReleases(movie: LibraryMovie) {
         releasesSource = ServiceType.RADARR
         _releasesTitle.value = movie.title
@@ -555,6 +601,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshSeries(series: LibrarySeries) {
+        _seasonEpisodes.value = _seasonEpisodes.value.filterKeys { !it.startsWith("${series.id}:") }
         runWithActivity("Refreshing Series", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
             container.sonarrRepository.triggerSeriesRefresh(cfg, series.id)
@@ -1291,6 +1338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun triggerRescanSeries(series: LibrarySeries) {
+        _seasonEpisodes.value = _seasonEpisodes.value.filterKeys { !it.startsWith("${series.id}:") }
         runWithTrackedCommand("Scanning Files", series.title, ServiceType.SONARR) {
             val cfg = container.credentialStore.getConfig(ServiceType.SONARR)
             container.sonarrRepository.triggerRescanSeriesTracked(cfg, series.id)

@@ -41,9 +41,11 @@ import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -52,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -171,6 +174,8 @@ fun LibraryScreen(
     onToggleEpisodeMonitored: (Int, SeriesEpisode) -> Unit = { _, _ -> },
     onSearchEpisode: (SeriesEpisode) -> Unit = {},
     onManualSearchEpisode: (SeriesEpisode) -> Unit = {},
+    onManualSearchSeason: (LibrarySeries, Int) -> Unit = { _, _ -> },
+    onUpdateSeriesDetails: (LibrarySeries, Boolean, Boolean, Int, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _ -> },
     onRefreshSeries: (LibrarySeries) -> Unit,
     onDeleteSeries: (LibrarySeries, Boolean, Boolean) -> Unit,
     onToggleMovieMonitored: (LibraryMovie) -> Unit,
@@ -856,6 +861,13 @@ fun LibraryScreen(
             onToggleEpisodeMonitored = { ep -> onToggleEpisodeMonitored(series.id, ep) },
             onSearchEpisode = onSearchEpisode,
             onManualSearchEpisode = onManualSearchEpisode,
+            onManualSearchSeason = { seasonNum -> onManualSearchSeason(series, seasonNum) },
+            qualityProfiles = addProfiles,
+            rootFolders = addFolders,
+            onRequestEditOptions = { onRequestAddOptions(ServiceType.SONARR) },
+            onUpdateSeriesDetails = { monitored, seasonFolder, profileId, seriesType, path, moveFiles ->
+                onUpdateSeriesDetails(series, monitored, seasonFolder, profileId, seriesType, path, moveFiles)
+            },
             onUpdateMonitorMode = { mode -> onUpdateSeriesMonitorMode(series, mode) },
             onRefresh = { onRefreshSeries(series) },
             onRescan = { onRescanSeries(series) },
@@ -1483,6 +1495,11 @@ private fun SeriesDetailsSheet(
     onToggleEpisodeMonitored: (SeriesEpisode) -> Unit,
     onSearchEpisode: (SeriesEpisode) -> Unit,
     onManualSearchEpisode: (SeriesEpisode) -> Unit,
+    onManualSearchSeason: (Int) -> Unit = {},
+    qualityProfiles: List<QualityProfile> = emptyList(),
+    rootFolders: List<RootFolder> = emptyList(),
+    onRequestEditOptions: () -> Unit = {},
+    onUpdateSeriesDetails: (Boolean, Boolean, Int, String, String, Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateMonitorMode: (SeriesMonitorMode) -> Unit = {},
     onRefresh: () -> Unit,
     onRescan: () -> Unit = {},
@@ -1503,6 +1520,7 @@ private fun SeriesDetailsSheet(
     }
     val heroTint = dominantColor ?: ObsidianTokens.Cyan
     var confirmDelete by remember { mutableStateOf(false) }
+    var showEditSheet by remember { mutableStateOf(false) }
     var expandedSeason by remember { mutableStateOf<Int?>(null) }
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
@@ -1575,7 +1593,13 @@ private fun SeriesDetailsSheet(
 
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QuickCommandChip("Rescan Files", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
+                    QuickCommandChip("Edit", ObsidianTokens.Amber, Modifier.weight(1f)) {
+                        if (qualityProfiles.isEmpty() || rootFolders.isEmpty()) {
+                            onRequestEditOptions()
+                        }
+                        showEditSheet = true
+                    }
+                    QuickCommandChip("Rescan", ObsidianTokens.Cyan, Modifier.weight(1f), onRescan)
                     QuickCommandChip("Rename", ObsidianTokens.Emerald, Modifier.weight(1f), onRename)
                     QuickCommandChip("RSS Sync", ObsidianTokens.Violet, Modifier.weight(1f), onRssSync)
                 }
@@ -1657,17 +1681,16 @@ private fun SeriesDetailsSheet(
                     val episodes = seasonEpisodes[key].orEmpty()
                     val isLoadingEps = loadingSeasonKey == key
 
+                    LaunchedEffect(isExpanded, season.episodeFileCount) {
+                        if (isExpanded) {
+                            onLoadSeasonEpisodes(season.seasonNumber)
+                        }
+                    }
+
                     BentoCard(
                         contentPadding = 12.dp,
                         onClick = {
-                            if (isExpanded) {
-                                expandedSeason = null
-                            } else {
-                                expandedSeason = season.seasonNumber
-                                if (episodes.isEmpty()) {
-                                    onLoadSeasonEpisodes(season.seasonNumber)
-                                }
-                            }
+                            expandedSeason = if (isExpanded) null else season.seasonNumber
                         }
                     ) {
                         Row(
@@ -1704,14 +1727,25 @@ private fun SeriesDetailsSheet(
                                 Spacer(Modifier.height(6.dp))
                                 BentoProgressBar(progress = frac, color = color, height = 4.dp)
                             }
-                            IconButton(onClick = { onSearchSeason(season.seasonNumber) }) {
-                                Icon(Icons.Rounded.Search, contentDescription = "Search Season", tint = ObsidianTokens.Cyan)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onSearchSeason(season.seasonNumber) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Search, contentDescription = "Auto Search Season", tint = ObsidianTokens.Cyan, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    onClick = { onManualSearchSeason(season.seasonNumber) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Download, contentDescription = "Interactive Search Season", tint = ObsidianTokens.Emerald, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
 
                         if (isExpanded) {
                             Spacer(Modifier.height(10.dp))
-                            if (isLoadingEps) {
+                            if (isLoadingEps && episodes.isEmpty()) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                     horizontalArrangement = Arrangement.Center
@@ -1809,6 +1843,19 @@ private fun SeriesDetailsSheet(
         }
     }
 
+    if (showEditSheet) {
+        EditSeriesSheet(
+            series = series,
+            qualityProfiles = qualityProfiles,
+            rootFolders = rootFolders,
+            onDismiss = { showEditSheet = false },
+            onSave = { monitored, seasonFolder, profileId, seriesType, path, moveFiles ->
+                onUpdateSeriesDetails(monitored, seasonFolder, profileId, seriesType, path, moveFiles)
+                showEditSheet = false
+            }
+        )
+    }
+
     if (confirmDelete) {
         SafeDeleteDialog(
             title = series.title,
@@ -1820,6 +1867,179 @@ private fun SeriesDetailsSheet(
                 onDelete(deleteFiles, addExclusion)
             }
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EditSeriesSheet(
+    series: LibrarySeries,
+    qualityProfiles: List<QualityProfile>,
+    rootFolders: List<RootFolder>,
+    onDismiss: () -> Unit,
+    onSave: (monitored: Boolean, seasonFolder: Boolean, qualityProfileId: Int, seriesType: String, path: String, moveFiles: Boolean) -> Unit
+) {
+    var monitored by remember(series.id) { mutableStateOf(series.monitored) }
+    var seasonFolder by remember(series.id) { mutableStateOf(series.seasonFolder) }
+    var profileId by remember(series.id) { mutableStateOf(series.qualityProfileId) }
+    var seriesType by remember(series.id) { mutableStateOf(series.seriesType.ifBlank { "standard" }) }
+    val initialPath = remember(series.id) {
+        series.path.ifBlank {
+            val root = series.rootFolderPath.trimEnd('/')
+            if (root.isNotBlank()) "$root/${series.title}" else ""
+        }
+    }
+    var path by remember(series.id) { mutableStateOf(initialPath) }
+    var moveFiles by remember(series.id) { mutableStateOf(false) }
+    val pathChanged = path.trim() != initialPath.trim() && path.isNotBlank()
+
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("EDIT SERIES", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Amber)
+            Text(
+                text = series.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = ObsidianTokens.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Monitored", style = MaterialTheme.typography.bodyMedium, color = ObsidianTokens.TextPrimary)
+                    Text("Download monitored episodes in this series", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                }
+                Switch(checked = monitored, onCheckedChange = { monitored = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Use Season Folder", style = MaterialTheme.typography.bodyMedium, color = ObsidianTokens.TextPrimary)
+                    Text("Sort episodes into season folders", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                }
+                Switch(checked = seasonFolder, onCheckedChange = { seasonFolder = it })
+            }
+
+            if (qualityProfiles.isNotEmpty()) {
+                Text("QUALITY PROFILE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(qualityProfiles, key = { it.id }) { prof ->
+                        FilterChip(
+                            selected = profileId == prof.id,
+                            onClick = { profileId = prof.id },
+                            label = { Text(prof.name, fontSize = 11.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.CyanDim,
+                                selectedLabelColor = ObsidianTokens.Cyan,
+                                containerColor = ObsidianTokens.Surface,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
+                }
+            }
+
+            Text("SERIES TYPE", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Violet)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("standard" to "Standard", "daily" to "Daily", "anime" to "Anime").forEach { (value, label) ->
+                    FilterChip(
+                        selected = seriesType.equals(value, ignoreCase = true),
+                        onClick = { seriesType = value },
+                        label = { Text(label, fontSize = 11.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = ObsidianTokens.VioletDim,
+                            selectedLabelColor = ObsidianTokens.Violet,
+                            containerColor = ObsidianTokens.Surface,
+                            labelColor = ObsidianTokens.TextSecondary
+                        )
+                    )
+                }
+            }
+
+            Text("PATH", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Emerald)
+            OutlinedTextField(
+                value = path,
+                onValueChange = { path = it },
+                label = { Text("Series folder path") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (rootFolders.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(rootFolders, key = { it.path }) { rf ->
+                        val folderName = initialPath.substringAfterLast('/').ifBlank { series.title }
+                        FilterChip(
+                            selected = path.startsWith(rf.path.trimEnd('/')),
+                            onClick = { path = "${rf.path.trimEnd('/')}/$folderName" },
+                            label = { Text(rf.path, fontSize = 10.sp, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ObsidianTokens.EmeraldDim,
+                                selectedLabelColor = ObsidianTokens.Emerald,
+                                containerColor = ObsidianTokens.Surface,
+                                labelColor = ObsidianTokens.TextSecondary
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (pathChanged) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Move files to new folder?", style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.Amber)
+                        Text("Ask Sonarr to move existing episode files", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                    }
+                    Switch(checked = moveFiles, onCheckedChange = { moveFiles = it })
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = ObsidianTokens.Surface,
+                        contentColor = ObsidianTokens.TextSecondary
+                    )
+                ) {
+                    Text("Cancel", fontSize = 13.sp)
+                }
+                FilledTonalButton(
+                    onClick = { onSave(monitored, seasonFolder, profileId, seriesType, path.trim(), pathChanged && moveFiles) },
+                    enabled = path.isNotBlank(),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = ObsidianTokens.CyanDim,
+                        contentColor = ObsidianTokens.Cyan
+                    )
+                ) {
+                    Text("Save", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }
 

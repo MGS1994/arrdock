@@ -612,6 +612,8 @@ private fun ArrDockRoot(
                 onToggleEpisodeMonitored = vm::toggleEpisodeMonitored,
                 onSearchEpisode = vm::searchEpisode,
                 onManualSearchEpisode = vm::loadEpisodeReleases,
+                onManualSearchSeason = vm::loadSeasonReleases,
+                onUpdateSeriesDetails = vm::updateSeriesDetails,
                 onRefreshSeries = vm::refreshSeries,
                 onDeleteSeries = vm::deleteSeries,
                 onToggleMovieMonitored = vm::toggleMovieMonitored,
