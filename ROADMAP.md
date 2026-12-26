@@ -33,4 +33,6 @@
 
 ## Later (`v2.2.0` — Planned)
 
-1. **Lidarr / Readarr Integration** *(Optional)* — music & books monitoring alongside Sonarr and Radarr
+1. **Seerr Rebrand & Completed Count** — rename UI label from `Jellyseerr` to **`Seerr`** (*formerly Jellyseerr / Overseerr*, keeping `ServiceType.JELLYSEERR` internally for backwards-compatible vaults/backups) and surface the new `completed` count from `/api/v1/request/count` in the Cockpit card
+2. **ROMarr Integration** *(Optional / Beta, `/api/v1/*`)* — dedicated `RomarrRepository.kt` (port `6868`, header API key auth, Dual-URL + self-signed TLS, tolerant JSON parsing): ping/health pill, optional Cockpit summary card (queue & wanted counts), and Quick Add / Wanted with `Base` / `Update` / `DLC` toggles (verified against ROMarr's live OpenAPI routes before coding)
+3. **Lidarr / Readarr Integration** *(Optional)* — music & books monitoring alongside Sonarr and Radarr
