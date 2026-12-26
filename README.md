@@ -21,6 +21,23 @@
 
 **ArrDock** brings your entire self-hosted media stack into one lightweight (~2.6 MB R8-minified), dark-mode Android cockpit — crafted in **Obsidian Bento 3.0** (`#05070C` deep canvas or `#000000` pure OLED black, ambient radial glow, glass hairline cards, floating pill navigation, interactive Bezier sparklines, and tabular numerals so live stats never jitter).
 
+## Screenshots
+
+<p align="center">
+  <table>
+    <tr>
+      <td align="center"><b>Cockpit</b><br><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1_cockpit.png" width="230" alt="ArrDock Cockpit"/></td>
+      <td align="center"><b>Library</b><br><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2_library.png" width="230" alt="ArrDock Library"/></td>
+      <td align="center"><b>Queue</b><br><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6_queue.png" width="230" alt="ArrDock Queue"/></td>
+    </tr>
+    <tr>
+      <td align="center"><b>Settings • Stack</b><br><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3_settings_stack.png" width="230" alt="ArrDock Settings Stack"/></td>
+      <td align="center"><b>Settings • App</b><br><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4_settings_app.png" width="230" alt="ArrDock Settings App"/></td>
+      <td align="center"><b>Settings • Vault</b><br><img src="fastlane/metadata/android/en-US/images/phoneScreenshots/5_settings_vault.png" width="230" alt="ArrDock Settings Vault"/></td>
+    </tr>
+  </table>
+</p>
+
 ## Features (`v2.1.1`)
 
 ### Obsidian Bento 3.0 Cockpit
