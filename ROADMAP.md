@@ -24,6 +24,13 @@
 
 ---
 
-## Upcoming / Next (`v2.2.0` — Planned)
+## Upcoming (`v2.1.2` — Planned)
+
+1. **Native Server File Browser (`/api/v3/filesystem`)** — add a **Browse** button inside `EditSeriesSheet` (and reuse in `ManualImportSheet` for `/downloads` and future Radarr editing) backed by Sonarr/Radarr's `GET /api/v3/filesystem?path=...&includeFiles=false&allowFoldersWithoutTrailingSlashes=true`
+   - Obsidian Bento `ServerFileBrowserSheet` with editable path bar, **`↑ ..`** parent row, tappable subfolder list, loading indicator, and `Cancel` / `Select` buttons
+   - Selecting a new path auto-fills the field and reveals the *"Move files to new folder?"* toggle
+   - **Edge cases:** handle empty path & Linux/Windows root listings (`/` vs `C:\`) automatically via Sonarr/Radarr, and show clean inline errors for unreadable or permission-denied folders instead of closing the sheet
+
+## Later (`v2.2.0` — Planned)
 
 1. **Lidarr / Readarr Integration** *(Optional)* — music & books monitoring alongside Sonarr and Radarr
