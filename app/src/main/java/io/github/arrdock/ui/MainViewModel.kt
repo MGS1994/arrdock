@@ -82,6 +82,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingManualImports = MutableStateFlow(false)
     val isLoadingManualImports: StateFlow<Boolean> = _isLoadingManualImports.asStateFlow()
 
+    private val _fsListing = MutableStateFlow(io.github.arrdock.core.model.FilesystemListing())
+    val fsListing: StateFlow<io.github.arrdock.core.model.FilesystemListing> = _fsListing.asStateFlow()
+
+    private val _isLoadingFs = MutableStateFlow(false)
+    val isLoadingFs: StateFlow<Boolean> = _isLoadingFs.asStateFlow()
+
+    private val _fsError = MutableStateFlow<String?>(null)
+    val fsError: StateFlow<String?> = _fsError.asStateFlow()
+
     private val _globalLimits = MutableStateFlow(io.github.arrdock.core.model.GlobalSpeedLimits())
     val globalLimits: StateFlow<io.github.arrdock.core.model.GlobalSpeedLimits> = _globalLimits.asStateFlow()
 
@@ -1493,6 +1502,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearManualImports() {
         _manualImports.value = emptyList()
+    }
+
+    fun browseFilesystem(source: ServiceType, path: String) {
+        viewModelScope.launch {
+            _isLoadingFs.value = true
+            _fsError.value = null
+            val repo = if (source == ServiceType.RADARR) container.radarrRepository else container.sonarrRepository
+            val cfg = container.credentialStore.getConfig(source)
+            when (val res = repo.browseFilesystem(cfg, path)) {
+                is ApiResult.Success -> _fsListing.value = res.data
+                is ApiResult.Error -> _fsError.value = res.message
+            }
+            _isLoadingFs.value = false
+        }
+    }
+
+    fun clearFsBrowser() {
+        _fsListing.value = io.github.arrdock.core.model.FilesystemListing()
+        _fsError.value = null
+        _isLoadingFs.value = false
     }
 
     fun loadGlobalLimits() {

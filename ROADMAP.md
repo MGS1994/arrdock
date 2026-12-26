@@ -21,17 +21,11 @@
 - **`v2.0.2`** — **Segmented Settings Hub** (Concept B: sticky `Stack | App | Vault` switcher, uniform grouped Obsidian cards with hairline dividers, live search, status/player pills & focused bottom sheets), **Backup Import/Export crash fix** (`runCatching` + MIME fallback, `Dispatchers.IO` encryption/JSON, `@Keep` models, lock suppression & Copy/Paste JSON fallback), and **Native Jellyfin Client Picker** (Android 11+ `<queries>`, first-time picker highlighting Official Jellyfin/Afinity/NotJustFin/custom packages, saved default player in Settings, and real Jellyfin item ID resolution)
 - **`v2.1.0`** — **Full Multi-Instance UI & v2 Backup Migration** (extra named Sonarr/Radarr instances in Settings → Stack with isolated URL caches & Cockpit aggregation), **Optional SABnzbd & Transmission Support** (Usenet & BitTorrent RPC with 409 session handshake + combined transfer speeds), **Automatic Sonarr/Radarr Manual Import** (1-tap Queue Warning import via `/api/v3/manualimport?downloadId=...` + remembered folder path), and **Jellyfin Client Picker Fix** (`flags = 0` launcher discovery so Official Jellyfin/Afinity/NotJustFin appear immediately + inline search bar)
 - **`v2.1.1`** — Fixed stale `seasonEpisodes` cache showing downloaded episodes as `Missing` (silently re-fetches on expand/`episodeFileCount` change, checks `hasFile || episodeFileId > 0`), added **Interactive Search for Seasons** (`/api/v3/release?seriesId=...&seasonNumber=...`), and added **Edit Series & Folder Path** sheet (Monitored, Use Season Folder, Quality Profile, Series Type, editable Path + Move Files)
+- **`v2.1.2`** — Added **Native Server File Browser** (`/api/v3/filesystem`) in `EditSeriesSheet` and `ManualImportSheet` (editable path bar, `↑ ..` parent navigation, Linux/Windows root listings, inline error handling), fixed **File-Based Backup Export & Import** (multi-tier SAF MIME fallback → zero-permission `Downloads/ArrDock/` save via `MediaStore.Downloads` → `GetContent` + 1-tap **Saved Backups** restore sheet + real exception messages), and fixed illegible light-on-light **Snackbar** styling with dark Obsidian Bento colors
 
 ---
 
-## Upcoming (`v2.1.2` — Planned)
-
-1. **Native Server File Browser (`/api/v3/filesystem`)** — add a **Browse** button inside `EditSeriesSheet` (and reuse in `ManualImportSheet` for `/downloads` and future Radarr editing) backed by Sonarr/Radarr's `GET /api/v3/filesystem?path=...&includeFiles=false&allowFoldersWithoutTrailingSlashes=true`
-   - Obsidian Bento `ServerFileBrowserSheet` with editable path bar, **`↑ ..`** parent row, tappable subfolder list, loading indicator, and `Cancel` / `Select` buttons
-   - Selecting a new path auto-fills the field and reveals the *"Move files to new folder?"* toggle
-   - **Edge cases:** handle empty path & Linux/Windows root listings (`/` vs `C:\`) automatically via Sonarr/Radarr, and show clean inline errors for unreadable or permission-denied folders instead of closing the sheet
-
-## Later (`v2.2.0` — Planned)
+## Upcoming (`v2.2.0` — Planned)
 
 1. **Seerr Rebrand & Completed Count** — rename UI label from `Jellyseerr` to **`Seerr`** (*formerly Jellyseerr / Overseerr*, keeping `ServiceType.JELLYSEERR` internally for backwards-compatible vaults/backups) and surface the new `completed` count from `/api/v1/request/count` in the Cockpit card
 2. **ROMarr Integration** *(Optional / Beta, `/api/v1/*`)* — dedicated `RomarrRepository.kt` (port `6868`, header API key auth, Dual-URL + self-signed TLS, tolerant JSON parsing): ping/health pill, optional Cockpit summary card (queue & wanted counts), and Quick Add / Wanted with `Base` / `Update` / `DLC` toggles (verified against ROMarr's live OpenAPI routes before coding)

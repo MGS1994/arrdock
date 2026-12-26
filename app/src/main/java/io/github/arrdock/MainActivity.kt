@@ -391,6 +391,9 @@ private fun ArrDockRoot(
     val monthCalendar by vm.monthCalendar.collectAsStateWithLifecycle()
     val manualImports by vm.manualImports.collectAsStateWithLifecycle()
     val isLoadingManualImports by vm.isLoadingManualImports.collectAsStateWithLifecycle()
+    val fsListing by vm.fsListing.collectAsStateWithLifecycle()
+    val isLoadingFs by vm.isLoadingFs.collectAsStateWithLifecycle()
+    val fsError by vm.fsError.collectAsStateWithLifecycle()
     val activities by vm.activities.collectAsStateWithLifecycle()
     val isLoadingLibrary by vm.isLoadingLibrary.collectAsStateWithLifecycle()
     val libraryStatus by vm.libraryStatus.collectAsStateWithLifecycle()
@@ -481,7 +484,17 @@ private fun ArrDockRoot(
             Scaffold(
                 modifier = Modifier.weight(1f),
                 containerColor = Color.Transparent,
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                snackbarHost = {
+                    SnackbarHost(hostState = snackbarHostState) { data ->
+                        androidx.compose.material3.Snackbar(
+                            snackbarData = data,
+                            containerColor = ObsidianTokens.CardSurfaceSolid,
+                            contentColor = ObsidianTokens.TextPrimary,
+                            actionColor = ambientAccent,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+                },
                 bottomBar = {
                     if (!isWideScreen) {
                         FloatingObsidianNavBar(
@@ -598,6 +611,11 @@ private fun ArrDockRoot(
                 onScanManualImports = vm::loadManualImports,
                 onExecuteManualImport = vm::executeManualImport,
                 onClearManualImports = vm::clearManualImports,
+                fsListing = fsListing,
+                isLoadingFs = isLoadingFs,
+                fsError = fsError,
+                onBrowseFs = vm::browseFilesystem,
+                onClearFs = vm::clearFsBrowser,
                 initialSubTab = librarySubTabRequest,
                 onConsumeSubTab = { librarySubTabRequest = null },
                 isLoadingLibrary = isLoadingLibrary,
@@ -755,6 +773,11 @@ private fun ArrDockRoot(
             onLoadSeasonEpisodes = vm::loadSeasonEpisodes,
             defaultSonarrFolder = lastManualImportFolder.ifBlank { seriesList.firstOrNull()?.rootFolderPath.orEmpty() },
             defaultRadarrFolder = lastManualImportFolder.ifBlank { moviesList.firstOrNull()?.rootFolderPath.orEmpty() },
+            fsListing = fsListing,
+            isLoadingFs = isLoadingFs,
+            fsError = fsError,
+            onBrowseFs = vm::browseFilesystem,
+            onClearFs = vm::clearFsBrowser,
             onScan = vm::loadManualImports,
             onImport = vm::executeManualImport,
             onDismiss = {

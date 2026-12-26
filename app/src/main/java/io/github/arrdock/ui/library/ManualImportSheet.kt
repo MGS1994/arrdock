@@ -14,12 +14,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -43,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.design.TabularText
+import io.github.arrdock.core.model.FilesystemListing
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
@@ -62,6 +67,11 @@ fun ManualImportSheet(
     onLoadSeasonEpisodes: (Int, Int) -> Unit = { _, _ -> },
     defaultSonarrFolder: String = "",
     defaultRadarrFolder: String = "",
+    fsListing: FilesystemListing = FilesystemListing(),
+    isLoadingFs: Boolean = false,
+    fsError: String? = null,
+    onBrowseFs: (ServiceType, String) -> Unit = { _, _ -> },
+    onClearFs: () -> Unit = {},
     onScan: (ServiceType, String) -> Unit,
     onImport: (ManualImportCandidate, String) -> Unit,
     onDismiss: () -> Unit
@@ -71,6 +81,7 @@ fun ManualImportSheet(
         mutableStateOf(if (source == ServiceType.SONARR) defaultSonarrFolder else defaultRadarrFolder)
     }
     var importMode by remember { mutableStateOf("move") }
+    var showFolderBrowser by remember { mutableStateOf(false) }
     val matchOverrides = remember { mutableStateMapOf<String, Pair<Int, String>>() }
     val episodeOverrides = remember { mutableStateMapOf<String, List<Int>>() }
     val episodeLabels = remember { mutableStateMapOf<String, String>() }
@@ -119,7 +130,7 @@ fun ManualImportSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedTextField(
                     value = folder,
@@ -128,6 +139,13 @@ fun ManualImportSheet(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
+                IconButton(onClick = { showFolderBrowser = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = "Browse server folders",
+                        tint = ObsidianTokens.Cyan
+                    )
+                }
                 Surface(
                     onClick = { onScan(source, folder) },
                     shape = RoundedCornerShape(10.dp),
@@ -282,6 +300,26 @@ fun ManualImportSheet(
                 }
             }
         }
+    }
+
+    if (showFolderBrowser) {
+        ServerFileBrowserSheet(
+            title = "Browse ${source.label} Folder",
+            initialPath = folder,
+            listing = fsListing,
+            isLoading = isLoadingFs,
+            error = fsError,
+            onBrowse = { target -> onBrowseFs(source, target) },
+            onSelect = { selected ->
+                folder = selected
+                showFolderBrowser = false
+                onClearFs()
+            },
+            onDismiss = {
+                showFolderBrowser = false
+                onClearFs()
+            }
+        )
     }
 
     pickingFor?.let { targetCandidate ->

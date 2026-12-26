@@ -228,6 +228,44 @@ class ArrRepository(private val type: ServiceType) {
         }
     }
 
+    suspend fun browseFilesystem(
+        config: ServiceConfig,
+        path: String
+    ): ApiResult<io.github.arrdock.core.model.FilesystemListing> = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")
+        val encoded = URLEncoder.encode(path, "UTF-8")
+        val endpoint = "/api/v3/filesystem?path=$encoded&includeFiles=false&allowFoldersWithoutTrailingSlashes=true"
+        when (val res = get(config, endpoint)) {
+            is ApiResult.Success -> runCatching {
+                val obj = json.parseToJsonElement(res.data).jsonObject
+                val parent = obj["parent"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                val dirs = obj["directories"]?.jsonArray?.mapNotNull { el ->
+                    val d = el.jsonObject
+                    val dPath = d["path"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val dName = d["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                        ?: dPath.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').ifBlank { dPath }
+                    io.github.arrdock.core.model.FilesystemDir(name = dName, path = dPath)
+                }.orEmpty().sortedBy { it.name.lowercase() }
+                ApiResult.Success(
+                    io.github.arrdock.core.model.FilesystemListing(
+                        currentPath = path,
+                        parent = parent,
+                        directories = dirs
+                    ),
+                    res.latencyMs
+                )
+            }.getOrElse { ApiResult.Error("Could not read folder listing from ${type.label}") }
+            is ApiResult.Error -> ApiResult.Error(
+                if (res.code == 400 || res.code == 403 || res.code == 404 || res.code == 500) {
+                    "Cannot access folder \"${path.ifBlank { "/" }}\" (HTTP ${res.code})"
+                } else {
+                    res.message
+                },
+                res.code
+            )
+        }
+    }
+
     suspend fun search(config: ServiceConfig, query: String): ApiResult<List<MediaSearchResult>> =
         withContext(Dispatchers.IO) {
             if (!config.isConfigured) return@withContext ApiResult.Error("${type.label} is not configured")

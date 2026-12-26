@@ -539,6 +539,17 @@ data class RootFolder(
     val freeSpaceBytes: Long
 )
 
+data class FilesystemDir(
+    val name: String,
+    val path: String
+)
+
+data class FilesystemListing(
+    val currentPath: String = "",
+    val parent: String? = null,
+    val directories: List<FilesystemDir> = emptyList()
+)
+
 object Formatters {
     fun bytes(value: Long): String {
         if (value <= 0L) return "0 B"

@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -87,6 +88,7 @@ import io.github.arrdock.core.media.PosterImage
 import io.github.arrdock.core.media.PosterLoader
 import io.github.arrdock.core.model.ArrTag
 import io.github.arrdock.core.model.EpisodeState
+import io.github.arrdock.core.model.FilesystemListing
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.LibraryMovie
 import io.github.arrdock.core.model.LibrarySeries
@@ -160,6 +162,11 @@ fun LibraryScreen(
     onScanManualImports: (ServiceType, String) -> Unit = { _, _ -> },
     onExecuteManualImport: (io.github.arrdock.core.model.ManualImportCandidate, String) -> Unit = { _, _ -> },
     onClearManualImports: () -> Unit = {},
+    fsListing: FilesystemListing = FilesystemListing(),
+    isLoadingFs: Boolean = false,
+    fsError: String? = null,
+    onBrowseFs: (ServiceType, String) -> Unit = { _, _ -> },
+    onClearFs: () -> Unit = {},
     initialSubTab: String? = null,
     onConsumeSubTab: () -> Unit = {},
     isLoadingLibrary: Boolean,
@@ -865,6 +872,11 @@ fun LibraryScreen(
             qualityProfiles = addProfiles,
             rootFolders = addFolders,
             onRequestEditOptions = { onRequestAddOptions(ServiceType.SONARR) },
+            fsListing = fsListing,
+            isLoadingFs = isLoadingFs,
+            fsError = fsError,
+            onBrowseFs = { target -> onBrowseFs(ServiceType.SONARR, target) },
+            onClearFs = onClearFs,
             onUpdateSeriesDetails = { monitored, seasonFolder, profileId, seriesType, path, moveFiles ->
                 onUpdateSeriesDetails(series, monitored, seasonFolder, profileId, seriesType, path, moveFiles)
             },
@@ -927,6 +939,11 @@ fun LibraryScreen(
             onLoadSeasonEpisodes = onLoadSeasonEpisodes,
             defaultSonarrFolder = seriesList.firstOrNull()?.rootFolderPath.orEmpty(),
             defaultRadarrFolder = moviesList.firstOrNull()?.rootFolderPath.orEmpty(),
+            fsListing = fsListing,
+            isLoadingFs = isLoadingFs,
+            fsError = fsError,
+            onBrowseFs = onBrowseFs,
+            onClearFs = onClearFs,
             onScan = onScanManualImports,
             onImport = onExecuteManualImport,
             onDismiss = {
@@ -1499,6 +1516,11 @@ private fun SeriesDetailsSheet(
     qualityProfiles: List<QualityProfile> = emptyList(),
     rootFolders: List<RootFolder> = emptyList(),
     onRequestEditOptions: () -> Unit = {},
+    fsListing: FilesystemListing = FilesystemListing(),
+    isLoadingFs: Boolean = false,
+    fsError: String? = null,
+    onBrowseFs: (String) -> Unit = {},
+    onClearFs: () -> Unit = {},
     onUpdateSeriesDetails: (Boolean, Boolean, Int, String, String, Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onUpdateMonitorMode: (SeriesMonitorMode) -> Unit = {},
     onRefresh: () -> Unit,
@@ -1848,6 +1870,11 @@ private fun SeriesDetailsSheet(
             series = series,
             qualityProfiles = qualityProfiles,
             rootFolders = rootFolders,
+            fsListing = fsListing,
+            isLoadingFs = isLoadingFs,
+            fsError = fsError,
+            onBrowseFs = onBrowseFs,
+            onClearFs = onClearFs,
             onDismiss = { showEditSheet = false },
             onSave = { monitored, seasonFolder, profileId, seriesType, path, moveFiles ->
                 onUpdateSeriesDetails(monitored, seasonFolder, profileId, seriesType, path, moveFiles)
@@ -1876,6 +1903,11 @@ private fun EditSeriesSheet(
     series: LibrarySeries,
     qualityProfiles: List<QualityProfile>,
     rootFolders: List<RootFolder>,
+    fsListing: FilesystemListing = FilesystemListing(),
+    isLoadingFs: Boolean = false,
+    fsError: String? = null,
+    onBrowseFs: (String) -> Unit = {},
+    onClearFs: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (monitored: Boolean, seasonFolder: Boolean, qualityProfileId: Int, seriesType: String, path: String, moveFiles: Boolean) -> Unit
 ) {
@@ -1891,6 +1923,7 @@ private fun EditSeriesSheet(
     }
     var path by remember(series.id) { mutableStateOf(initialPath) }
     var moveFiles by remember(series.id) { mutableStateOf(false) }
+    var showFolderBrowser by remember { mutableStateOf(false) }
     val pathChanged = path.trim() != initialPath.trim() && path.isNotBlank()
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = ObsidianTokens.CardSurfaceSolid) {
@@ -1971,13 +2004,26 @@ private fun EditSeriesSheet(
             }
 
             Text("PATH", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Emerald)
-            OutlinedTextField(
-                value = path,
-                onValueChange = { path = it },
-                label = { Text("Series folder path") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    value = path,
+                    onValueChange = { path = it },
+                    label = { Text("Series folder path") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { showFolderBrowser = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = "Browse server folders",
+                        tint = ObsidianTokens.Emerald
+                    )
+                }
+            }
             if (rootFolders.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(rootFolders, key = { it.path }) { rf ->
@@ -2040,6 +2086,26 @@ private fun EditSeriesSheet(
                 }
             }
         }
+    }
+
+    if (showFolderBrowser) {
+        ServerFileBrowserSheet(
+            title = "Browse Series Folder",
+            initialPath = path,
+            listing = fsListing,
+            isLoading = isLoadingFs,
+            error = fsError,
+            onBrowse = onBrowseFs,
+            onSelect = { selected ->
+                path = selected
+                showFolderBrowser = false
+                onClearFs()
+            },
+            onDismiss = {
+                showFolderBrowser = false
+                onClearFs()
+            }
+        )
     }
 }
 

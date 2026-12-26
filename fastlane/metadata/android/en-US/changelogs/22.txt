@@ -1,0 +1,3 @@
+- Native Server File Browser (/api/v3/filesystem) in Edit Series and Manual Import with editable path bar, parent navigation, Linux/Windows root handling, and inline permission error states
+- Reliable file-based Backup Export & Import: SAF MIME fallback, direct zero-permission Downloads/ArrDock/ backup saving, GetContent fallback, 1-tap Saved Backups restore sheet, and real error messages
+- Fixed illegible light-on-light Snackbar styling across the app with an Obsidian Bento dark surface

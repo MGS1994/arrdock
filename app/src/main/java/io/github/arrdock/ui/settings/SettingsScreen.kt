@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -107,10 +108,13 @@ import io.github.arrdock.core.media.JellyfinClientPickerSheet
 import io.github.arrdock.core.media.JellyfinLauncher
 import io.github.arrdock.core.model.AccentTheme
 import io.github.arrdock.core.model.CockpitCardId
+import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.QueueSwipeAction
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
+import io.github.arrdock.core.security.BackupFileHelper
+import io.github.arrdock.core.security.SavedBackupFile
 import io.github.arrdock.core.update.UpdateInfo
 
 private enum class SettingsHubTab(val label: String) {
@@ -198,6 +202,8 @@ fun SettingsScreen(
     var editingExtraInstance by remember { mutableStateOf<ServiceConfig?>(null) }
     var openSheet by remember { mutableStateOf<AppSubSheet?>(null) }
     var showClipboardSheet by remember { mutableStateOf(false) }
+    var showSavedBackupsSheet by remember { mutableStateOf(false) }
+    var savedBackups by remember { mutableStateOf<List<SavedBackupFile>>(emptyList()) }
     var showPassphraseDialog by remember { mutableStateOf(false) }
     var confirmWipe by remember { mutableStateOf(false) }
     var backupPassphrase by remember { mutableStateOf("") }
@@ -206,11 +212,7 @@ fun SettingsScreen(
         JellyfinLauncher.resolveLabel(context, defaultJellyfinPackage)
     }
 
-    // Safe SAF Document Pickers — wrapped in runCatching with MIME fallback + IO dispatch
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun writeBackupToUri(uri: Uri) {
         onExportConfigAsync(backupPassphrase.ifBlank { null }) { result ->
             result.onSuccess { jsonText ->
                 runCatching {
@@ -222,20 +224,19 @@ fun SettingsScreen(
                     onSetBackupStatus(msg)
                     onNotifyMessage(msg)
                 }.onFailure { err ->
-                    val msg = "Export failed: ${err.message ?: "Unable to write file"}"
+                    val msg = "Export failed: ${err.message ?: err.javaClass.simpleName}"
                     onSetBackupStatus(msg)
                     onNotifyMessage(msg)
                 }
             }.onFailure { err ->
-                onNotifyMessage("Export failed: ${err.message ?: "Serialization error"}")
+                val msg = "Export failed: ${err.message ?: err.javaClass.simpleName}"
+                onSetBackupStatus(msg)
+                onNotifyMessage(msg)
             }
         }
     }
 
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    fun readBackupFromUri(uri: Uri) {
         runCatching {
             val input = context.contentResolver.openInputStream(uri)
                 ?: error("Could not open selected file.")
@@ -243,40 +244,106 @@ fun SettingsScreen(
         }.onSuccess { raw ->
             onImportConfig(raw, backupPassphrase.ifBlank { null })
         }.onFailure { err ->
-            val msg = "Import failed: ${err.message ?: "Unable to read file"}"
+            val msg = "Import failed: ${err.message ?: err.javaClass.simpleName}"
             onSetBackupStatus(msg)
             onNotifyMessage(msg)
+        }
+    }
+
+    // Safe SAF Document Pickers with MIME fallback + MediaStore.Downloads / GetContent fallback
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) writeBackupToUri(uri)
+    }
+
+    val exportAnyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        if (uri != null) writeBackupToUri(uri)
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) readBackupFromUri(uri)
+    }
+
+    val importContentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) readBackupFromUri(uri)
+    }
+
+    fun saveDirectToDownloads(fileName: String, fallbackReason: String? = null) {
+        onExportConfigAsync(backupPassphrase.ifBlank { null }) { result ->
+            result.onSuccess { jsonText ->
+                BackupFileHelper.saveToDownloads(context, jsonText, fileName)
+                    .onSuccess { savedPath ->
+                        val prefix = if (backupPassphrase.isNotBlank()) "Encrypted backup saved to " else "Backup saved to "
+                        val msg = "$prefix$savedPath"
+                        onSetBackupStatus(msg)
+                        onNotifyMessage(msg)
+                    }
+                    .onFailure { err ->
+                        val reason = listOfNotNull(fallbackReason, err.message ?: err.javaClass.simpleName).joinToString(" • ")
+                        val msg = "Export failed: $reason"
+                        onSetBackupStatus(msg)
+                        onNotifyMessage(msg)
+                    }
+            }.onFailure { err ->
+                val msg = "Export failed: ${err.message ?: err.javaClass.simpleName}"
+                onSetBackupStatus(msg)
+                onNotifyMessage(msg)
+            }
         }
     }
 
     fun launchSafeExport() {
+        val fileName = BackupFileHelper.suggestedFileName()
         onSuppressNextLock()
-        runCatching {
-            exportLauncher.launch("arrdock-backup.json")
-        }.onFailure {
-            val msg = "No file picker available on this device — use Copy / Paste JSON instead."
-            onSetBackupStatus(msg)
-            onNotifyMessage(msg)
-            showClipboardSheet = true
-        }
+        val firstErr = runCatching {
+            exportLauncher.launch(fileName)
+            null
+        }.exceptionOrNull() ?: return
+        val secondErr = runCatching {
+            exportAnyLauncher.launch(fileName)
+            null
+        }.exceptionOrNull() ?: return
+        // SAF document creator unavailable or blocked on this ROM -> save real .json directly to Downloads/ArrDock/
+        saveDirectToDownloads(
+            fileName = fileName,
+            fallbackReason = secondErr.message ?: firstErr.message ?: secondErr.javaClass.simpleName
+        )
     }
 
     fun launchSafeImport() {
         onSuppressNextLock()
-        val launched = runCatching {
+        val firstErr = runCatching {
             importLauncher.launch(arrayOf("application/json", "text/*"))
-            true
-        }.getOrElse {
-            runCatching {
-                importLauncher.launch(arrayOf("*/*"))
-                true
-            }.getOrDefault(false)
+            null
+        }.exceptionOrNull() ?: return
+        val secondErr = runCatching {
+            importLauncher.launch(arrayOf("*/*"))
+            null
+        }.exceptionOrNull() ?: return
+        val thirdErr = runCatching {
+            importContentLauncher.launch("*/*")
+            null
+        }.exceptionOrNull() ?: return
+        // All system pickers failed -> open Saved Backups list from Downloads/ArrDock/ and show real reason
+        val found = BackupFileHelper.listSavedBackups(context)
+        savedBackups = found
+        val realErr = thirdErr.message ?: secondErr.message ?: firstErr.message ?: thirdErr.javaClass.simpleName
+        val msg = if (found.isNotEmpty()) {
+            "File picker unavailable ($realErr) — select a saved backup from Downloads/ArrDock/."
+        } else {
+            "Import failed: $realErr (no backups found in Downloads/ArrDock/)"
         }
-        if (!launched) {
-            val msg = "No file picker available on this device — use Copy / Paste JSON instead."
-            onSetBackupStatus(msg)
-            onNotifyMessage(msg)
-            showClipboardSheet = true
+        onSetBackupStatus(msg)
+        onNotifyMessage(msg)
+        if (found.isNotEmpty()) {
+            showSavedBackupsSheet = true
         }
     }
 
@@ -797,6 +864,20 @@ fun SettingsScreen(
                                             title = "Import Backup",
                                             subtitle = "Restore services from JSON file",
                                             onClick = { launchSafeImport() }
+                                        )
+                                        needDiv = true
+                                    }
+                                    if (matchesSearch("saved", "downloads", "restore", "backup", "json", "folder")) {
+                                        if (needDiv) SettingsDivider()
+                                        SettingsNavRow(
+                                            icon = Icons.Rounded.FolderOpen,
+                                            tint = ObsidianTokens.Violet,
+                                            title = "Saved Backups",
+                                            subtitle = "Restore from Downloads/ArrDock/",
+                                            onClick = {
+                                                savedBackups = BackupFileHelper.listSavedBackups(context)
+                                                showSavedBackupsSheet = true
+                                            }
                                         )
                                         needDiv = true
                                     }
@@ -1382,6 +1463,127 @@ fun SettingsScreen(
         )
 
         null -> Unit
+    }
+
+    if (showSavedBackupsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSavedBackupsSheet = false },
+            containerColor = ObsidianTokens.CardSurfaceSolid
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("DOWNLOADS / ARRDOCK", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Violet)
+                Text("Saved Backups", style = MaterialTheme.typography.headlineSmall, color = ObsidianTokens.TextPrimary)
+                if (savedBackups.isEmpty()) {
+                    Text(
+                        "No .json backup files found in Downloads/ArrDock/ yet. Tap below to save a file-based backup directly.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ObsidianTokens.TextSecondary
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            saveDirectToDownloads(BackupFileHelper.suggestedFileName())
+                            showSavedBackupsSheet = false
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CyanDim,
+                            contentColor = ObsidianTokens.Cyan
+                        )
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save Backup to Downloads/ArrDock/", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        savedBackups.forEach { item ->
+                            Surface(
+                                onClick = {
+                                    BackupFileHelper.readBackup(context, item)
+                                        .onSuccess { raw ->
+                                            onImportConfig(raw, backupPassphrase.ifBlank { null })
+                                            showSavedBackupsSheet = false
+                                        }
+                                        .onFailure { err ->
+                                            val msg = "Import failed: ${err.message ?: err.javaClass.simpleName}"
+                                            onSetBackupStatus(msg)
+                                            onNotifyMessage(msg)
+                                        }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = ObsidianTokens.Surface,
+                                border = BorderStroke(1.dp, ObsidianTokens.CardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.FileDownload,
+                                        contentDescription = null,
+                                        tint = ObsidianTokens.Emerald,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.name,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ObsidianTokens.TextPrimary,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${Formatters.bytes(item.sizeBytes)} • Tap to restore",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.TextMuted
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = ObsidianTokens.TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            saveDirectToDownloads(BackupFileHelper.suggestedFileName())
+                            showSavedBackupsSheet = false
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = ObsidianTokens.CyanDim,
+                            contentColor = ObsidianTokens.Cyan
+                        )
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Save New Backup Here", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 
     if (showClipboardSheet) {
