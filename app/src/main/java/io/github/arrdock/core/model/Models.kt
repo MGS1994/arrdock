@@ -9,10 +9,13 @@ enum class ServiceType(val label: String, val defaultPort: Int) {
     QBITTORRENT("qBittorrent", 8080),
     JELLYFIN("Jellyfin", 8096),
     PROWLARR("Prowlarr", 9696),
-    JELLYSEERR("Jellyseerr", 5055),
+    JELLYSEERR("Seerr", 5055),
     BAZARR("Bazarr", 6767),
     SABNZBD("SABnzbd", 8080),
-    TRANSMISSION("Transmission", 9091)
+    TRANSMISSION("Transmission", 9091),
+    ROMARR("ROMarr", 6868),
+    LIDARR("Lidarr", 8686),
+    READARR("Readarr", 8787)
 }
 
 @Serializable
@@ -31,8 +34,10 @@ enum class CockpitCardId(val label: String) {
     QUEUE_WARNINGS("Queue Warnings"),
     CALENDAR("Upcoming Calendar"),
     PROWLARR("Prowlarr Indexers"),
-    JELLYSEERR("Pending Requests"),
+    JELLYSEERR("Seerr Requests"),
     BAZARR("Bazarr Subtitles"),
+    ROMARR("ROMarr (Beta)"),
+    LIDARR_READARR("Music & Books"),
     HISTORY("Recent Activity"),
     LIVE_QUEUE("Live Queue")
 }
@@ -383,6 +388,29 @@ data class JellyseerrRequest(
 data class BazarrStatus(
     val missingEpisodes: Int = 0,
     val missingMovies: Int = 0
+)
+
+data class SeerrCounts(
+    val pending: Int = 0,
+    val approved: Int = 0,
+    val available: Int = 0,
+    val completed: Int = 0
+)
+
+data class RomarrStatus(
+    val activeDownloads: Int = 0,
+    val queueCount: Int = 0,
+    val wantedCount: Int = 0,
+    val dlSpeedBytesPerSec: Long = 0L,
+    val gamesCount: Int = 0
+)
+
+data class MediaArrSummary(
+    val service: ServiceType,
+    val totalItems: Int = 0,
+    val wantedCount: Int = 0,
+    val queueCount: Int = 0,
+    val diskFreeBytes: Long = 0L
 )
 
 data class HistoryEvent(

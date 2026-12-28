@@ -866,51 +866,83 @@ fun CockpitScreen(
                     }
 
                     CockpitCardId.JELLYSEERR -> {
-                        if (snapshot.pendingRequests.isNotEmpty()) {
+                        val seerrCounts = snapshot.seerrCounts
+                        val seerrConfigured = snapshot.health[ServiceType.JELLYSEERR]?.configured == true
+                        if (snapshot.pendingRequests.isNotEmpty() || (seerrConfigured && (seerrCounts.completed > 0 || seerrCounts.available > 0 || seerrCounts.approved > 0))) {
                             item(key = "card_jellyseerr") {
                                 BentoCard(accentGlow = ObsidianTokens.Violet) {
-                                    Text(
-                                        text = "PENDING REQUESTS (${snapshot.pendingRequests.size})",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ObsidianTokens.Violet
-                                    )
-                                    Spacer(Modifier.height(8.dp))
-                                    snapshot.pendingRequests.take(4).forEachIndexed { idx, req ->
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(req.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text("by ${req.requestedBy}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
-                                            }
-                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Surface(
-                                                    onClick = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onApproveRequest(req)
-                                                    },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = ObsidianTokens.EmeraldDim,
-                                                    border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.35f))
-                                                ) {
-                                                    Text("Approve", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
-                                                }
-                                                Surface(
-                                                    onClick = {
-                                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        onDeclineRequest(req)
-                                                    },
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    color = ObsidianTokens.RoseDim,
-                                                    border = BorderStroke(1.dp, ObsidianTokens.Rose.copy(alpha = 0.35f))
-                                                ) {
-                                                    Text("Decline", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Rose, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
-                                                }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "SEERR REQUESTS (${snapshot.pendingRequests.size} PENDING)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.Violet
+                                        )
+                                        if (seerrCounts.completed > 0) {
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = ObsidianTokens.EmeraldDim,
+                                                border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.35f))
+                                            ) {
+                                                Text(
+                                                    text = "${seerrCounts.completed} completed",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ObsidianTokens.Emerald,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                                )
                                             }
                                         }
-                                        if (idx < snapshot.pendingRequests.lastIndex) Spacer(Modifier.height(6.dp))
+                                    }
+                                    if (seerrCounts.approved > 0 || seerrCounts.available > 0) {
+                                        Spacer(Modifier.height(4.dp))
+                                        TabularText(
+                                            text = "${seerrCounts.approved} approved • ${seerrCounts.available} available",
+                                            style = TextStyle(fontSize = 10.5.sp, color = ObsidianTokens.TextMuted)
+                                        )
+                                    }
+                                    if (snapshot.pendingRequests.isNotEmpty()) {
+                                        Spacer(Modifier.height(8.dp))
+                                        snapshot.pendingRequests.take(4).forEachIndexed { idx, req ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(req.title, style = MaterialTheme.typography.bodySmall, color = ObsidianTokens.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text("by ${req.requestedBy}", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.TextMuted)
+                                                }
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Surface(
+                                                        onClick = {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onApproveRequest(req)
+                                                        },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = ObsidianTokens.EmeraldDim,
+                                                        border = BorderStroke(1.dp, ObsidianTokens.Emerald.copy(alpha = 0.35f))
+                                                    ) {
+                                                        Text("Approve", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                                    }
+                                                    Surface(
+                                                        onClick = {
+                                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            onDeclineRequest(req)
+                                                        },
+                                                        shape = RoundedCornerShape(8.dp),
+                                                        color = ObsidianTokens.RoseDim,
+                                                        border = BorderStroke(1.dp, ObsidianTokens.Rose.copy(alpha = 0.35f))
+                                                    ) {
+                                                        Text("Decline", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Rose, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
+                                                    }
+                                                }
+                                            }
+                                            if (idx < snapshot.pendingRequests.lastIndex) Spacer(Modifier.height(6.dp))
+                                        }
                                     }
                                 }
                             }
@@ -947,6 +979,94 @@ fun CockpitScreen(
                                             border = BorderStroke(1.dp, accent.copy(alpha = 0.35f))
                                         ) {
                                             Text("Search", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = accent, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.ROMARR -> {
+                        val romHealth = snapshot.health[ServiceType.ROMARR]
+                        if (romHealth?.configured == true) {
+                            item(key = "card_romarr") {
+                                val rs = snapshot.romarrStatus
+                                val online = romHealth.online
+                                val accent = if (online) ObsidianTokens.Emerald else ObsidianTokens.Rose
+                                BentoCard(accentGlow = accent) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text("ROMARR GAMES", style = MaterialTheme.typography.labelSmall, color = accent)
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = ObsidianTokens.VioletDim,
+                                                    border = BorderStroke(1.dp, ObsidianTokens.Violet.copy(alpha = 0.35f))
+                                                ) {
+                                                    Text("BETA", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.Violet, modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp))
+                                                }
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            val speedText = if (rs.dlSpeedBytesPerSec > 0L) " • ${Formatters.speed(rs.dlSpeedBytesPerSec)}" else ""
+                                            TabularText(
+                                                text = if (online) {
+                                                    "${rs.queueCount} queue • ${rs.wantedCount} wanted • ${rs.gamesCount} games$speedText"
+                                                } else {
+                                                    romHealth.error ?: "Offline"
+                                                },
+                                                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.TextPrimary)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CockpitCardId.LIDARR_READARR -> {
+                        val lidConfigured = snapshot.health[ServiceType.LIDARR]?.configured == true
+                        val rdConfigured = snapshot.health[ServiceType.READARR]?.configured == true
+                        if (lidConfigured || rdConfigured) {
+                            item(key = "card_lidarr_readarr") {
+                                BentoCard {
+                                    Text("MUSIC & BOOKS", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
+                                    Spacer(Modifier.height(6.dp))
+                                    if (lidConfigured) {
+                                        val s = snapshot.lidarrSummary
+                                        val free = if (s.diskFreeBytes > 0L) " • ${Formatters.bytes(s.diskFreeBytes)} free" else ""
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("Lidarr", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Emerald)
+                                            TabularText(
+                                                text = "${s.totalItems} artists • ${s.wantedCount} wanted • ${s.queueCount} queue$free",
+                                                style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
+                                            )
+                                        }
+                                    }
+                                    if (lidConfigured && rdConfigured) Spacer(Modifier.height(6.dp))
+                                    if (rdConfigured) {
+                                        val s = snapshot.readarrSummary
+                                        val free = if (s.diskFreeBytes > 0L) " • ${Formatters.bytes(s.diskFreeBytes)} free" else ""
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("Readarr", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = ObsidianTokens.Cyan)
+                                            TabularText(
+                                                text = "${s.totalItems} authors • ${s.wantedCount} wanted • ${s.queueCount} queue$free",
+                                                style = TextStyle(fontSize = 11.sp, color = ObsidianTokens.TextSecondary)
+                                            )
                                         }
                                     }
                                 }

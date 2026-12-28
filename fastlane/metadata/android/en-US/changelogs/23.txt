@@ -1,0 +1,3 @@
+- Rebranded Jellyseerr to Seerr (formerly Jellyseerr / Overseerr) with completed, approved, and available request counts from /api/v1/request/count (keeps existing vault/backup compatibility)
+- Added optional ROMarr integration (Beta, port 6868, X-Api-Key auth, Dual-URL + self-signed TLS): ping/health check and Cockpit summary card with live queue, wanted, game count, and download speed via /api/v1/downloads/monitor
+- Added optional Lidarr (music, port 8686) and Readarr (books, port 8787) monitoring with a compact Music & Books Cockpit summary card (artists/authors, wanted, queue, and free disk space)

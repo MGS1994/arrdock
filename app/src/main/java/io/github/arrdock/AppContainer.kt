@@ -11,8 +11,10 @@ import io.github.arrdock.data.arr.ArrRepository
 import io.github.arrdock.data.bazarr.BazarrRepository
 import io.github.arrdock.data.jellyfin.JellyfinRepository
 import io.github.arrdock.data.jellyseerr.JellyseerrRepository
+import io.github.arrdock.data.mediaarr.MediaArrRepository
 import io.github.arrdock.data.prowlarr.ProwlarrRepository
 import io.github.arrdock.data.qbittorrent.QBittorrentRepository
+import io.github.arrdock.data.romarr.RomarrRepository
 import io.github.arrdock.data.sabnzbd.SabnzbdRepository
 import io.github.arrdock.data.transmission.TransmissionRepository
 
@@ -33,6 +35,9 @@ class AppContainer(context: Context) {
     val bazarrRepository = BazarrRepository()
     val sabnzbdRepository = SabnzbdRepository()
     val transmissionRepository = TransmissionRepository()
+    val romarrRepository = RomarrRepository()
+    val lidarrRepository = MediaArrRepository(ServiceType.LIDARR)
+    val readarrRepository = MediaArrRepository(ServiceType.READARR)
 
     val cockpitAggregator = CockpitAggregator(
         credentialStore = credentialStore,
@@ -44,7 +49,10 @@ class AppContainer(context: Context) {
         jellyseerr = jellyseerrRepository,
         bazarr = bazarrRepository,
         sabnzbd = sabnzbdRepository,
-        transmission = transmissionRepository
+        transmission = transmissionRepository,
+        romarr = romarrRepository,
+        lidarr = lidarrRepository,
+        readarr = readarrRepository
     )
 
     val appUpdater = AppUpdater()

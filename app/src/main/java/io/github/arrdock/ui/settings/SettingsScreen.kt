@@ -2181,6 +2181,9 @@ private fun serviceIcon(type: ServiceType): ImageVector = when (type) {
     ServiceType.BAZARR -> Icons.Rounded.Subtitles
     ServiceType.SABNZBD -> Icons.Rounded.Download
     ServiceType.TRANSMISSION -> Icons.Rounded.Download
+    ServiceType.ROMARR -> Icons.Rounded.Storage
+    ServiceType.LIDARR -> Icons.Rounded.PlayCircle
+    ServiceType.READARR -> Icons.Rounded.Info
 }
 
 private fun serviceAccent(type: ServiceType): Color = when (type) {
@@ -2193,6 +2196,9 @@ private fun serviceAccent(type: ServiceType): Color = when (type) {
     ServiceType.BAZARR -> ObsidianTokens.Amber
     ServiceType.SABNZBD -> ObsidianTokens.Amber
     ServiceType.TRANSMISSION -> ObsidianTokens.Rose
+    ServiceType.ROMARR -> ObsidianTokens.Emerald
+    ServiceType.LIDARR -> ObsidianTokens.Emerald
+    ServiceType.READARR -> ObsidianTokens.Cyan
 }
 
 private fun serviceSubtitle(type: ServiceType): String = when (type) {
@@ -2201,10 +2207,13 @@ private fun serviceSubtitle(type: ServiceType): String = when (type) {
     ServiceType.QBITTORRENT -> "Download client"
     ServiceType.JELLYFIN -> "Media server & streaming"
     ServiceType.PROWLARR -> "Indexer manager"
-    ServiceType.JELLYSEERR -> "Request manager"
+    ServiceType.JELLYSEERR -> "Request manager (Jellyseerr / Overseerr)"
     ServiceType.BAZARR -> "Subtitle manager"
     ServiceType.SABNZBD -> "Usenet download client"
     ServiceType.TRANSMISSION -> "BitTorrent download client"
+    ServiceType.ROMARR -> "Retro game manager (Beta)"
+    ServiceType.LIDARR -> "Music automation"
+    ServiceType.READARR -> "Book automation"
 }
 
 private fun formatHostOnly(raw: String): String =

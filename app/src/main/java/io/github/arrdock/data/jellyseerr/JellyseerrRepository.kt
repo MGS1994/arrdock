@@ -1,6 +1,7 @@
 package io.github.arrdock.data.jellyseerr
 
 import io.github.arrdock.core.model.JellyseerrRequest
+import io.github.arrdock.core.model.SeerrCounts
 import io.github.arrdock.core.model.ServiceConfig
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
@@ -23,7 +24,7 @@ class JellyseerrRepository {
 
     private fun execute(config: ServiceConfig, path: String, method: String = "GET"): ApiResult<String> {
         val candidates = config.candidateUrls()
-        if (candidates.isEmpty()) return ApiResult.Error("Jellyseerr URL is empty")
+        if (candidates.isEmpty()) return ApiResult.Error("Seerr URL is empty")
         val urls = NetworkFactory.orderedUrls(ServiceType.JELLYSEERR.name, candidates)
         val connectTimeout = if (urls.size > 1) 2L else 10L
         var lastError: ApiResult.Error = ApiResult.Error("Network error")
@@ -43,7 +44,7 @@ class JellyseerrRepository {
                     val elapsed = System.currentTimeMillis() - start
                     val text = resp.body?.string().orEmpty()
                     if (resp.isSuccessful) ApiResult.Success(text, elapsed)
-                    else ApiResult.Error("Jellyseerr HTTP ${resp.code}", resp.code)
+                    else ApiResult.Error("Seerr HTTP ${resp.code}", resp.code)
                 }
             }.getOrElse { ApiResult.Error(it.message ?: "Network error") }
             if (result is ApiResult.Success) {
@@ -71,6 +72,22 @@ class JellyseerrRepository {
                 ServiceHealth(ServiceType.JELLYSEERR, configured = true, online = true, latencyMs = res.latencyMs, version = ver)
             }
             is ApiResult.Error -> ServiceHealth(ServiceType.JELLYSEERR, configured = true, online = false, error = res.message)
+        }
+    }
+
+    suspend fun getRequestCounts(config: ServiceConfig): SeerrCounts = withContext(Dispatchers.IO) {
+        if (!config.isConfigured) return@withContext SeerrCounts()
+        when (val res = execute(config, "/api/v1/request/count")) {
+            is ApiResult.Success -> runCatching {
+                val obj = json.parseToJsonElement(res.data).jsonObject
+                SeerrCounts(
+                    pending = obj["pending"]?.jsonPrimitive?.intOrNull ?: 0,
+                    approved = obj["approved"]?.jsonPrimitive?.intOrNull ?: 0,
+                    available = obj["available"]?.jsonPrimitive?.intOrNull ?: 0,
+                    completed = obj["completed"]?.jsonPrimitive?.intOrNull ?: 0
+                )
+            }.getOrDefault(SeerrCounts())
+            is ApiResult.Error -> SeerrCounts()
         }
     }
 

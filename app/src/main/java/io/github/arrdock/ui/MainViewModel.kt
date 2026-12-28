@@ -965,6 +965,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ServiceType.BAZARR -> container.bazarrRepository.ping(config)
                 ServiceType.SABNZBD -> container.sabnzbdRepository.ping(config)
                 ServiceType.TRANSMISSION -> container.transmissionRepository.ping(config)
+                ServiceType.ROMARR -> container.romarrRepository.ping(config)
+                ServiceType.LIDARR -> container.lidarrRepository.ping(config)
+                ServiceType.READARR -> container.readarrRepository.ping(config)
             }
             _testResult.value = if (health.online) {
                 val ver = health.version?.takeIf { it.isNotBlank() }?.let { " • v$it" }.orEmpty()

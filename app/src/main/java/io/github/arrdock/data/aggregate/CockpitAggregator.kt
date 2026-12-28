@@ -8,7 +8,10 @@ import io.github.arrdock.core.model.HistoryEvent
 import io.github.arrdock.core.model.JellyfinPulse
 import io.github.arrdock.core.model.JellyseerrRequest
 import io.github.arrdock.core.model.LiveQueueItem
+import io.github.arrdock.core.model.MediaArrSummary
 import io.github.arrdock.core.model.ProwlarrHealth
+import io.github.arrdock.core.model.RomarrStatus
+import io.github.arrdock.core.model.SeerrCounts
 import io.github.arrdock.core.model.ServiceHealth
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.SystemHealthCheck
@@ -19,8 +22,10 @@ import io.github.arrdock.data.arr.ArrRepository
 import io.github.arrdock.data.bazarr.BazarrRepository
 import io.github.arrdock.data.jellyfin.JellyfinRepository
 import io.github.arrdock.data.jellyseerr.JellyseerrRepository
+import io.github.arrdock.data.mediaarr.MediaArrRepository
 import io.github.arrdock.data.prowlarr.ProwlarrRepository
 import io.github.arrdock.data.qbittorrent.QBittorrentRepository
+import io.github.arrdock.data.romarr.RomarrRepository
 import io.github.arrdock.data.sabnzbd.SabnzbdRepository
 import io.github.arrdock.data.transmission.TransmissionRepository
 import kotlinx.coroutines.async
@@ -42,7 +47,11 @@ data class CockpitSnapshot(
     val jellyfinPulse: JellyfinPulse = JellyfinPulse(),
     val prowlarrHealth: ProwlarrHealth = ProwlarrHealth(),
     val pendingRequests: List<JellyseerrRequest> = emptyList(),
+    val seerrCounts: SeerrCounts = SeerrCounts(),
     val bazarrStatus: BazarrStatus = BazarrStatus(),
+    val romarrStatus: RomarrStatus = RomarrStatus(),
+    val lidarrSummary: MediaArrSummary = MediaArrSummary(service = ServiceType.LIDARR),
+    val readarrSummary: MediaArrSummary = MediaArrSummary(service = ServiceType.READARR),
     val lastUpdatedMs: Long = 0L
 )
 
@@ -56,7 +65,10 @@ class CockpitAggregator(
     private val jellyseerr: JellyseerrRepository,
     private val bazarr: BazarrRepository,
     private val sabnzbd: SabnzbdRepository = SabnzbdRepository(),
-    private val transmission: TransmissionRepository = TransmissionRepository()
+    private val transmission: TransmissionRepository = TransmissionRepository(),
+    private val romarr: RomarrRepository = RomarrRepository(),
+    private val lidarr: MediaArrRepository = MediaArrRepository(ServiceType.LIDARR),
+    private val readarr: MediaArrRepository = MediaArrRepository(ServiceType.READARR)
 ) {
     suspend fun refresh(): CockpitSnapshot {
         var latest = CockpitSnapshot()
@@ -87,6 +99,9 @@ class CockpitAggregator(
         val bzCfg = credentialStore.getConfig(ServiceType.BAZARR)
         val sabCfg = credentialStore.getConfig(ServiceType.SABNZBD)
         val trCfg = credentialStore.getConfig(ServiceType.TRANSMISSION)
+        val romCfg = credentialStore.getConfig(ServiceType.ROMARR)
+        val lidCfg = credentialStore.getConfig(ServiceType.LIDARR)
+        val rdCfg = credentialStore.getConfig(ServiceType.READARR)
 
         // Aggregate extra named Sonarr / Radarr instances cleanly behind the scenes
         val extraSonarr = credentialStore.extraInstances.value.filter { it.type == ServiceType.SONARR && it.isConfigured }
@@ -107,14 +122,21 @@ class CockpitAggregator(
         val bzHealthDef = async { bazarr.ping(bzCfg).also { updateHealth(ServiceType.BAZARR, it) } }
         val sabHealthDef = async { sabnzbd.ping(sabCfg).also { updateHealth(ServiceType.SABNZBD, it) } }
         val trHealthDef = async { transmission.ping(trCfg).also { updateHealth(ServiceType.TRANSMISSION, it) } }
+        val romHealthDef = async { romarr.ping(romCfg).also { updateHealth(ServiceType.ROMARR, it) } }
+        val lidHealthDef = async { lidarr.ping(lidCfg).also { updateHealth(ServiceType.LIDARR, it) } }
+        val rdHealthDef = async { readarr.ping(rdCfg).also { updateHealth(ServiceType.READARR, it) } }
 
         val sabSpeedDef = async { if (sabCfg.isConfigured) sabnzbd.getSpeedBytesPerSec(sabCfg) else 0L }
         val trSpeedDef = async { if (trCfg.isConfigured) transmission.getTransferSpeeds(trCfg) else (0L to 0L) }
 
         val prStatusDef = async { prowlarr.getHealth(prCfg).also { v -> emit { it.copy(prowlarrHealth = v) } } }
         val jsPendingDef = async { jellyseerr.getPendingRequests(jsCfg).also { v -> emit { it.copy(pendingRequests = v) } } }
+        val jsCountsDef = async { jellyseerr.getRequestCounts(jsCfg).also { v -> emit { it.copy(seerrCounts = v) } } }
         val bzStatusDef = async { bazarr.getStatus(bzCfg).also { v -> emit { it.copy(bazarrStatus = v) } } }
         val jfPulseDef = async { jellyfin.getPulse(jfCfg).also { v -> emit { it.copy(jellyfinPulse = v) } } }
+        val romStatusDef = async { romarr.getStatus(romCfg).also { v -> emit { it.copy(romarrStatus = v) } } }
+        val lidSummaryDef = async { lidarr.getSummary(lidCfg).also { v -> emit { it.copy(lidarrSummary = v) } } }
+        val rdSummaryDef = async { readarr.getSummary(rdCfg).also { v -> emit { it.copy(readarrSummary = v) } } }
 
         val sonarrDisksDef = async {
             (listOf(sonarrCfg) + extraSonarr).map { cfg -> async { sonarr.getDiskSpace(cfg) } }.awaitAll().flatten()
@@ -168,6 +190,7 @@ class CockpitAggregator(
         val (torrents, qbitTransfer) = qbitJob.await()
         val extraSabDl = sabSpeedDef.await()
         val (extraTrDl, extraTrUl) = trSpeedDef.await()
+        val romStatus = romStatusDef.await()
         val transfer = qbitTransfer.copy(
             dlSpeedBytesPerSec = qbitTransfer.dlSpeedBytesPerSec + extraSabDl + extraTrDl,
             ulSpeedBytesPerSec = qbitTransfer.ulSpeedBytesPerSec + extraTrUl
@@ -187,7 +210,10 @@ class CockpitAggregator(
             ServiceType.JELLYSEERR to jsHealthDef.await().copy(loading = false),
             ServiceType.BAZARR to bzHealthDef.await().copy(loading = false),
             ServiceType.SABNZBD to sabHealthDef.await().copy(loading = false),
-            ServiceType.TRANSMISSION to trHealthDef.await().copy(loading = false)
+            ServiceType.TRANSMISSION to trHealthDef.await().copy(loading = false),
+            ServiceType.ROMARR to romHealthDef.await().copy(loading = false),
+            ServiceType.LIDARR to lidHealthDef.await().copy(loading = false),
+            ServiceType.READARR to rdHealthDef.await().copy(loading = false)
         )
 
         val checks = (sonarrChecksDef.await() + radarrChecksDef.await() + prChecksDef.await())
@@ -210,7 +236,11 @@ class CockpitAggregator(
             jellyfinPulse = jfPulseDef.await(),
             prowlarrHealth = prStatusDef.await(),
             pendingRequests = jsPendingDef.await(),
+            seerrCounts = jsCountsDef.await(),
             bazarrStatus = bzStatusDef.await(),
+            romarrStatus = romStatus,
+            lidarrSummary = lidSummaryDef.await(),
+            readarrSummary = rdSummaryDef.await(),
             lastUpdatedMs = System.currentTimeMillis()
         )
         onUpdate(finalSnap)
