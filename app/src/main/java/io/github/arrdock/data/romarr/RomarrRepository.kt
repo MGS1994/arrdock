@@ -21,7 +21,7 @@ import okhttp3.Request
 /**
  * Optional / Beta integration for ROMarr (default port 6868).
  * Uses X-Api-Key header auth, Dual-URL failover, optional self-signed TLS,
- * and tolerant JSON parsing across ROMarr /api/v1/* releases.
+ * and tolerant JSON parsing across ROMarr /api/v1/ releases.
  */
 class RomarrRepository {
     private val json = NetworkFactory.json

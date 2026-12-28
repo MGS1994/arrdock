@@ -18,7 +18,7 @@ import okhttp3.Request
 
 /**
  * Lightweight optional monitoring repository for Lidarr (music) and Readarr (books).
- * Both expose /api/v1/* endpoints with X-Api-Key auth.
+ * Both expose /api/v1/ endpoints with X-Api-Key auth.
  */
 class MediaArrRepository(private val type: ServiceType) {
     private val json = NetworkFactory.json
