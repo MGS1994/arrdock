@@ -306,7 +306,7 @@ fun CockpitScreen(
                     else -> "ARRDOCK"
                 }
                 val heroTitle = when (activeSlide) {
-                    "LIVE" -> firstSession?.nowPlaying ?: "Active Stream"
+                    "LIVE" -> firstSession?.title ?: "Active Stream"
                     "RESUME" -> firstResume?.title ?: "Jellyfin"
                     "UP_NEXT" -> firstUpcoming?.title ?: "All caught up"
                     else -> "All caught up"
