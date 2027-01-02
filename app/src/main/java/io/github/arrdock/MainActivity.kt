@@ -521,7 +521,15 @@ private fun ArrDockRoot(
                         isManualRefreshing = isManualRefreshing,
                         refreshConfirm = refreshConfirm,
                         jellyfinBaseUrl = jellyfinBaseUrl,
+                        posterLoader = vm.posterLoader,
+                        seriesList = seriesList,
+                        moviesList = moviesList,
+                        sonarrApiKey = configs[ServiceType.SONARR]?.apiKey,
+                        sonarrAllowSelfSigned = configs[ServiceType.SONARR]?.allowSelfSignedTls == true,
+                        radarrApiKey = configs[ServiceType.RADARR]?.apiKey,
+                        radarrAllowSelfSigned = configs[ServiceType.RADARR]?.allowSelfSignedTls == true,
                         onOpenJellyfin = vm::requestOpenJellyfin,
+                        onOpenLibrary = { activeTabName = ArrDockTab.LIBRARY.name },
                         cardOrder = cockpitCardOrder,
                         hiddenCards = hiddenCockpitCards,
                         monthCalendar = monthCalendar,
@@ -982,20 +990,20 @@ private fun FloatingObsidianNavBar(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp),
+            .padding(horizontal = 26.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(32.dp),
-            color = ObsidianTokens.DockSurface,
-            border = BorderStroke(0.8.dp, ObsidianTokens.TopEdgeSheen),
-            shadowElevation = 14.dp
+            shape = RoundedCornerShape(30.dp),
+            color = Color(0xCC181C24),
+            border = BorderStroke(0.8.dp, Color(0x1EFFFFFF)),
+            shadowElevation = 16.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                    .padding(horizontal = 5.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {

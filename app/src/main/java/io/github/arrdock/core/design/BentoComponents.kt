@@ -147,39 +147,196 @@ fun CircularStorageGauge(
 @Composable
 fun ServiceBrandBadge(
     service: io.github.arrdock.core.model.ServiceType,
-    size: Dp = 36.dp,
+    size: Dp = 32.dp,
     dimmed: Boolean = false
 ) {
-    val (bg, fg, tag) = when (service) {
-        io.github.arrdock.core.model.ServiceType.SONARR -> Triple(Color(0xFF1A2B36), Color(0xFF60C8F5), "SN")
-        io.github.arrdock.core.model.ServiceType.RADARR -> Triple(Color(0xFF2D2518), Color(0xFFFBBF24), "RD")
-        io.github.arrdock.core.model.ServiceType.QBITTORRENT -> Triple(Color(0xFF1B2B40), Color(0xFF60A5FA), "qb")
-        io.github.arrdock.core.model.ServiceType.JELLYFIN -> Triple(Color(0xFF241E38), Color(0xFFA78BFA), "JF")
-        io.github.arrdock.core.model.ServiceType.PROWLARR -> Triple(Color(0xFF332018), Color(0xFFFB923C), "PR")
-        io.github.arrdock.core.model.ServiceType.JELLYSEERR -> Triple(Color(0xFF1D223A), Color(0xFF818CF8), "SR")
-        io.github.arrdock.core.model.ServiceType.BAZARR -> Triple(Color(0xFF1A2E2A), Color(0xFF5EEAD4), "BZ")
-        io.github.arrdock.core.model.ServiceType.SABNZBD -> Triple(Color(0xFF302617), Color(0xFFFACC15), "SB")
-        io.github.arrdock.core.model.ServiceType.TRANSMISSION -> Triple(Color(0xFF331D22), Color(0xFFFB7185), "TR")
-        io.github.arrdock.core.model.ServiceType.ROMARR -> Triple(Color(0xFF2E261A), Color(0xFFFCD34D), "RM")
-        io.github.arrdock.core.model.ServiceType.LIDARR -> Triple(Color(0xFF182E24), Color(0xFF6EE7B7), "LD")
-        io.github.arrdock.core.model.ServiceType.READARR -> Triple(Color(0xFF1B2732), Color(0xFF7DD3FC), "RE")
-    }
-    val finalBg = if (dimmed) Color(0xFF1D2129) else bg
-    val finalFg = if (dimmed) ObsidianTokens.TextMuted else fg
+    val alphaMod = if (dimmed) 0.42f else 1f
     Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(finalBg)
-            .border(0.8.dp, finalFg.copy(alpha = if (dimmed) 0.12f else 0.28f), CircleShape),
+        modifier = Modifier.size(size),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = tag,
-            fontSize = (size.value * 0.34f).sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = finalFg,
-            letterSpacing = (-0.5).sp
+        when (service) {
+            io.github.arrdock.core.model.ServiceType.SONARR -> {
+                Canvas(modifier = Modifier.size(size)) {
+                    val c = Offset(this.size.width / 2f, this.size.height / 2f)
+                    val r = this.size.minDimension * 0.42f
+                    val ringStroke = this.size.minDimension * 0.13f
+                    // Outer white radar ring
+                    drawCircle(
+                        color = Color(0xFFE2E8F0).copy(alpha = alphaMod),
+                        radius = r,
+                        center = c,
+                        style = Stroke(width = ringStroke)
+                    )
+                    // 4 crisp dark cutouts creating the iconic Sonarr aperture ring
+                    val gapW = this.size.minDimension * 0.10f
+                    val bgCut = Color(0xFF151921)
+                    drawLine(bgCut, Offset(c.x, c.y - r - ringStroke), Offset(c.x, c.y - r + ringStroke), strokeWidth = gapW)
+                    drawLine(bgCut, Offset(c.x, c.y + r - ringStroke), Offset(c.x, c.y + r + ringStroke), strokeWidth = gapW)
+                    drawLine(bgCut, Offset(c.x - r - ringStroke, c.y), Offset(c.x - r + ringStroke, c.y), strokeWidth = gapW)
+                    drawLine(bgCut, Offset(c.x + r - ringStroke, c.y), Offset(c.x + r + ringStroke, c.y), strokeWidth = gapW)
+                    // Center sky-blue core dot
+                    drawCircle(
+                        color = Color(0xFF38BDF8).copy(alpha = alphaMod),
+                        radius = this.size.minDimension * 0.19f,
+                        center = c
+                    )
+                }
+            }
+            io.github.arrdock.core.model.ServiceType.RADARR -> {
+                Canvas(modifier = Modifier.size(size)) {
+                    val w = this.size.width
+                    val h = this.size.height
+                    val outer = Path().apply {
+                        moveTo(w * 0.25f, h * 0.16f)
+                        lineTo(w * 0.84f, h * 0.50f)
+                        lineTo(w * 0.25f, h * 0.84f)
+                        close()
+                    }
+                    val inner = Path().apply {
+                        moveTo(w * 0.36f, h * 0.32f)
+                        lineTo(w * 0.67f, h * 0.50f)
+                        lineTo(w * 0.36f, h * 0.68f)
+                        close()
+                    }
+                    drawPath(
+                        outer,
+                        color = Color(0xFFF1F5F9).copy(alpha = alphaMod),
+                        style = Stroke(width = w * 0.085f, join = StrokeJoin.Round, cap = StrokeCap.Round)
+                    )
+                    drawPath(inner, color = Color(0xFFFBBF24).copy(alpha = alphaMod))
+                }
+            }
+            io.github.arrdock.core.model.ServiceType.QBITTORRENT -> {
+                Box(
+                    modifier = Modifier
+                        .size(size * 0.90f)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFF60A5FA).copy(alpha = alphaMod),
+                                    Color(0xFF2563EB).copy(alpha = alphaMod)
+                                )
+                            )
+                        )
+                        .border(0.9.dp, Color.White.copy(alpha = 0.35f * alphaMod), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "qb",
+                        fontSize = (size.value * 0.38f).sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = alphaMod),
+                        letterSpacing = (-0.6).sp
+                    )
+                }
+            }
+            io.github.arrdock.core.model.ServiceType.JELLYFIN -> {
+                Canvas(modifier = Modifier.size(size)) {
+                    val w = this.size.width
+                    val h = this.size.height
+                    val jfBrush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFFA78BFA).copy(alpha = alphaMod),
+                            Color(0xFF38BDF8).copy(alpha = alphaMod)
+                        )
+                    )
+                    val outer = Path().apply {
+                        moveTo(w * 0.50f, h * 0.14f)
+                        lineTo(w * 0.87f, h * 0.81f)
+                        lineTo(w * 0.13f, h * 0.81f)
+                        close()
+                    }
+                    val inner = Path().apply {
+                        moveTo(w * 0.50f, h * 0.37f)
+                        lineTo(w * 0.67f, h * 0.69f)
+                        lineTo(w * 0.33f, h * 0.69f)
+                        close()
+                    }
+                    drawPath(
+                        outer,
+                        brush = jfBrush,
+                        style = Stroke(width = w * 0.11f, join = StrokeJoin.Round, cap = StrokeCap.Round)
+                    )
+                    drawPath(inner, brush = jfBrush)
+                }
+            }
+            else -> {
+                val (bg, fg, tag) = when (service) {
+                    io.github.arrdock.core.model.ServiceType.PROWLARR -> Triple(Color(0xFF362116), Color(0xFFFB923C), "PR")
+                    io.github.arrdock.core.model.ServiceType.JELLYSEERR -> Triple(Color(0xFF1D223C), Color(0xFF818CF8), "SR")
+                    io.github.arrdock.core.model.ServiceType.BAZARR -> Triple(Color(0xFF18302B), Color(0xFF5EEAD4), "BZ")
+                    io.github.arrdock.core.model.ServiceType.SABNZBD -> Triple(Color(0xFF332714), Color(0xFFFACC15), "SB")
+                    io.github.arrdock.core.model.ServiceType.TRANSMISSION -> Triple(Color(0xFF351B22), Color(0xFFFB7185), "TR")
+                    io.github.arrdock.core.model.ServiceType.ROMARR -> Triple(Color(0xFF2F2616), Color(0xFFFCD34D), "RM")
+                    io.github.arrdock.core.model.ServiceType.LIDARR -> Triple(Color(0xFF172F24), Color(0xFF6EE7B7), "LD")
+                    io.github.arrdock.core.model.ServiceType.READARR -> Triple(Color(0xFF1A2835), Color(0xFF7DD3FC), "RE")
+                    else -> Triple(Color(0xFF1E222B), ObsidianTokens.TextSecondary, "•")
+                }
+                Box(
+                    modifier = Modifier
+                        .size(size * 0.90f)
+                        .clip(CircleShape)
+                        .background(if (dimmed) Color(0xFF1D2129) else bg)
+                        .border(0.8.dp, (if (dimmed) ObsidianTokens.TextMuted else fg).copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tag,
+                        fontSize = (size.value * 0.34f).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (dimmed) ObsidianTokens.TextMuted else fg,
+                        letterSpacing = (-0.5).sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun MinimalWaveSparkline(
+    samples: List<Long>,
+    accentColor: Color = ObsidianTokens.Emerald,
+    modifier: Modifier = Modifier
+) {
+    val maxVal = maxOf(samples.maxOrNull() ?: 0L, 1024L).toFloat()
+    Canvas(modifier = modifier.fillMaxWidth()) {
+        val w = size.width
+        val h = size.height
+        val safe = if (samples.size >= 2) samples else listOf(0L, 0L)
+        val step = w / (safe.size - 1).coerceAtLeast(1)
+        val points = safe.mapIndexed { idx, value ->
+            val x = idx * step
+            val normalized = (value.toFloat() / maxVal).coerceIn(0f, 1f)
+            val y = h - (normalized * (h - 6f)) - 3f
+            Offset(x, y)
+        }
+        val linePath = Path().apply { moveTo(points.first().x, points.first().y) }
+        val fillPath = Path().apply {
+            moveTo(points.first().x, h)
+            lineTo(points.first().x, points.first().y)
+        }
+        for (i in 1 until points.size) {
+            val prev = points[i - 1]
+            val curr = points[i]
+            val midX = (prev.x + curr.x) / 2f
+            linePath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+            fillPath.cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+        }
+        fillPath.lineTo(points.last().x, h)
+        fillPath.close()
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(accentColor.copy(alpha = 0.28f), Color.Transparent)
+            )
+        )
+        drawPath(
+            path = linePath,
+            color = accentColor,
+            style = Stroke(width = 2.6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
     }
 }

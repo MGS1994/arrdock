@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,11 +53,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
@@ -70,11 +74,14 @@ import androidx.compose.ui.unit.sp
 import io.github.arrdock.core.design.BentoCard
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.CircularStorageGauge
+import io.github.arrdock.core.design.MinimalWaveSparkline
 import io.github.arrdock.core.design.ObsidianTokens
 import io.github.arrdock.core.design.ServiceBrandBadge
 import io.github.arrdock.core.design.SpeedSparkline
 import io.github.arrdock.core.design.StatusDot
 import io.github.arrdock.core.design.TabularText
+import io.github.arrdock.core.media.PosterImage
+import io.github.arrdock.core.media.PosterLoader
 import io.github.arrdock.core.model.ArrQueueWarning
 import io.github.arrdock.core.model.CalendarEntry
 import io.github.arrdock.core.model.CockpitCardId
@@ -83,6 +90,8 @@ import io.github.arrdock.core.model.DiskWarningLevel
 import io.github.arrdock.core.model.Formatters
 import io.github.arrdock.core.model.JellyfinPulse
 import io.github.arrdock.core.model.JellyseerrRequest
+import io.github.arrdock.core.model.LibraryMovie
+import io.github.arrdock.core.model.LibrarySeries
 import io.github.arrdock.core.model.ServiceType
 import io.github.arrdock.core.model.TorrentItem
 import io.github.arrdock.core.model.prioritizeCockpitQueue
@@ -97,7 +106,15 @@ fun CockpitScreen(
     isManualRefreshing: Boolean,
     refreshConfirm: String? = null,
     jellyfinBaseUrl: String = "",
+    posterLoader: PosterLoader? = null,
+    seriesList: List<LibrarySeries> = emptyList(),
+    moviesList: List<LibraryMovie> = emptyList(),
+    sonarrApiKey: String? = null,
+    sonarrAllowSelfSigned: Boolean = false,
+    radarrApiKey: String? = null,
+    radarrAllowSelfSigned: Boolean = false,
     onOpenJellyfin: (itemId: String?, title: String?, isMovie: Boolean?) -> Unit = { _, _, _ -> },
+    onOpenLibrary: () -> Unit = {},
     cardOrder: List<CockpitCardId> = CockpitCardId.entries.toList(),
     hiddenCards: Set<CockpitCardId> = emptySet(),
     monthCalendar: List<CalendarEntry> = emptyList(),
@@ -256,20 +273,184 @@ fun CockpitScreen(
                 }
             }
 
-            // B2 Dual Hero Row: Downloads (soft teal tonal card) + Storage (circular arc gauge)
+            // OPTION B — 1. Cinematic Hero Carousel (Up Next -> Jellyfin Live -> Continue Watching)
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                var heroIndex by remember { mutableIntStateOf(0) }
+                val firstUpcoming = snapshot.calendar.firstOrNull()
+                val firstSession = snapshot.jellyfinPulse.sessions.firstOrNull()
+                val firstResume = snapshot.jellyfinPulse.resumeItems.firstOrNull()
+
+                val slideCount = buildList {
+                    if (firstSession != null) add("LIVE")
+                    if (firstUpcoming != null) add("UP_NEXT")
+                    if (firstResume != null) add("RESUME")
+                    if (isEmpty()) add("DEFAULT")
+                }
+                val activeSlide = slideCount[heroIndex % slideCount.size]
+
+                val heroBg = when (activeSlide) {
+                    "LIVE" -> Brush.linearGradient(
+                        listOf(Color(0xFF211834), Color(0xFF10131C), Color(0xFF251A3C))
+                    )
+                    "RESUME" -> Brush.linearGradient(
+                        listOf(Color(0xFF241C14), Color(0xFF121318), Color(0xFF261E16))
+                    )
+                    else -> Brush.linearGradient(
+                        listOf(Color(0xFF162430), Color(0xFF0E151D), Color(0xFF1D2936))
+                    )
+                }
+                val eyebrow = when (activeSlide) {
+                    "LIVE" -> "JELLYFIN LIVE"
+                    "RESUME" -> "CONTINUE WATCHING"
+                    "UP_NEXT" -> "UP NEXT"
+                    else -> "ARRDOCK"
+                }
+                val heroTitle = when (activeSlide) {
+                    "LIVE" -> firstSession?.nowPlaying ?: "Active Stream"
+                    "RESUME" -> firstResume?.title ?: "Jellyfin"
+                    "UP_NEXT" -> firstUpcoming?.title ?: "All caught up"
+                    else -> "All caught up"
+                }
+                val heroSub = when (activeSlide) {
+                    "LIVE" -> listOfNotNull(
+                        firstSession?.userName?.takeIf { it.isNotBlank() },
+                        firstSession?.playMethod?.takeIf { it.isNotBlank() }
+                    ).joinToString(" • ").ifBlank { "Now playing" }
+                    "RESUME" -> firstResume?.subtitle?.ifBlank { "Tap to resume in Jellyfin" } ?: "Tap to resume"
+                    "UP_NEXT" -> firstUpcoming?.subtitle?.ifBlank { firstUpcoming.source.label } ?: ""
+                    else -> "${snapshot.jellyfinPulse.movieCount} movies • ${snapshot.jellyfinPulse.seriesCount} shows"
+                }
+                val heroPill = when (activeSlide) {
+                    "LIVE" -> "${snapshot.jellyfinPulse.activeStreams} stream${if (snapshot.jellyfinPulse.activeStreams == 1) "" else "s"} live"
+                    "RESUME" -> "Resume in Jellyfin"
+                    "UP_NEXT" -> firstUpcoming?.date?.take(10)?.let { "Airs $it" } ?: "Upcoming"
+                    else -> "${onlineCount}/${configuredCount.coerceAtLeast(onlineCount)} online"
+                }
+                val matchedSeries = remember(heroTitle, seriesList) {
+                    seriesList.firstOrNull { it.title.equals(heroTitle, ignoreCase = true) || heroTitle.contains(it.title, ignoreCase = true) }
+                }
+                val matchedMovie = remember(heroTitle, moviesList) {
+                    moviesList.firstOrNull { it.title.equals(heroTitle, ignoreCase = true) || heroTitle.contains(it.title, ignoreCase = true) }
+                }
+                val heroPosterUrl = matchedSeries?.posterUrl ?: matchedMovie?.posterUrl
+                val heroFallbackUrl = matchedSeries?.fallbackPosterUrl ?: matchedMovie?.fallbackPosterUrl
+                val heroApiKey = if (matchedSeries != null) sonarrApiKey else radarrApiKey
+                val heroTls = if (matchedSeries != null) sonarrAllowSelfSigned else radarrAllowSelfSigned
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(heroBg)
+                        .clickable {
+                            when {
+                                slideCount.size > 1 -> heroIndex = (heroIndex + 1) % slideCount.size
+                                activeSlide == "UP_NEXT" -> {
+                                    onLoadMonthCalendar()
+                                    showMonthCalendar = true
+                                }
+                                activeSlide == "RESUME" && firstResume != null -> {
+                                    onOpenJellyfin(firstResume.id, firstResume.title, firstResume.type.equals("Movie", ignoreCase = true))
+                                }
+                                activeSlide == "LIVE" -> showJellyfinSheet = true
+                            }
+                        }
+                        .padding(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = eyebrow,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 1.1.sp,
+                                    color = ObsidianTokens.TextSecondary
+                                )
+                                Text(
+                                    text = heroTitle,
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ObsidianTokens.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (heroSub.isNotBlank()) {
+                                    Text(
+                                        text = heroSub,
+                                        fontSize = 12.sp,
+                                        color = ObsidianTokens.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0x22FFFFFF),
+                                    border = BorderStroke(0.7.dp, Color(0x26FFFFFF))
+                                ) {
+                                    Text(
+                                        text = heroPill,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = ObsidianTokens.TextPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (posterLoader != null && !heroPosterUrl.isNullOrBlank()) {
+                                Spacer(Modifier.width(12.dp))
+                                PosterImage(
+                                    loader = posterLoader,
+                                    url = heroPosterUrl,
+                                    fallbackUrl = heroFallbackUrl,
+                                    title = heroTitle,
+                                    apiKey = heroApiKey,
+                                    allowSelfSignedTls = heroTls,
+                                    cornerRadius = 14.dp,
+                                    modifier = Modifier
+                                        .width(68.dp)
+                                        .height(98.dp)
+                                )
+                            }
+                        }
+                        if (slideCount.size > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                slideCount.indices.forEach { idx ->
+                                    val isCurrent = idx == (heroIndex % slideCount.size)
+                                    Box(
+                                        modifier = Modifier
+                                            .padding(horizontal = 2.dp)
+                                            .width(if (isCurrent) 16.dp else 5.dp)
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(if (isCurrent) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.28f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // OPTION B — 2. Ultra-Sleek Unified Dual-Metric Strip (Downloads + Circular Storage Ring)
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val altActive = snapshot.transfer.altSpeedEnabled
                 val pauseAll = !snapshot.transfer.allPaused
-                val windowSize = when (sparklineRange) {
-                    0 -> 12
-                    1 -> 120
-                    else -> 720
-                }
-                val slicedDown = remember(downHistory, windowSize) {
-                    downsampleSeries(downHistory.takeLast(windowSize), 36)
-                }
-                val slicedUp = remember(upHistory, windowSize) {
-                    downsampleSeries(upHistory.takeLast(windowSize), 36)
+                val slicedDown = remember(downHistory) {
+                    downsampleSeries(downHistory.takeLast(24), 24)
                 }
                 val worstDisk = snapshot.disks.minByOrNull { it.freeFraction }
                 val diskAccent = when (worstDisk?.warningLevel) {
@@ -278,178 +459,139 @@ fun CockpitScreen(
                     else -> ObsidianTokens.Cyan
                 }
 
-                Row(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(IntrinsicSize.Max),
-                    horizontalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(ObsidianTokens.CardSurfaceSolid)
                 ) {
-                    // Left: Downloads card
-                    BentoCard(
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        containerColor = if (altActive) Color(0xFF241F16) else ObsidianTokens.TealSurface,
-                        onClick = onOpenQueue,
-                        contentPadding = 16.dp
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Max),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        // Left 58%: Downloads with edge-to-edge gradient wave
+                        Box(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight()
+                                .background(if (altActive) Color(0xFF231D15) else Color(0xFF131F23))
+                                .clickable { onOpenQueue() }
                         ) {
-                            Text(
-                                text = "Downloads",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = ObsidianTokens.TextSecondary
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Surface(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onTogglePauseAll()
-                                    },
-                                    shape = CircleShape,
-                                    color = ObsidianTokens.Background.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(26.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = if (pauseAll) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                            contentDescription = if (pauseAll) "Pause" else "Resume",
-                                            tint = if (pauseAll) ObsidianTokens.TextPrimary else ObsidianTokens.Emerald,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    onClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onToggleAltSpeed()
-                                    },
-                                    shape = CircleShape,
-                                    color = if (altActive) ObsidianTokens.AmberDim else ObsidianTokens.Background.copy(alpha = 0.45f),
-                                    modifier = Modifier.size(26.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Speed,
-                                            contentDescription = "Alt-Speed",
-                                            tint = if (altActive) ObsidianTokens.Amber else ObsidianTokens.TextSecondary,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        TabularText(
-                            text = Formatters.speed(snapshot.transfer.dlSpeedBytesPerSec),
-                            style = TextStyle(
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ObsidianTokens.TextPrimary
-                            )
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0x20FFFFFF)
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.SpaceBetween
                             ) {
-                                val activeCount = snapshot.transfer.activeDownloading
-                                Text(
-                                    text = if (activeCount > 0) "$activeCount active" else "Idle",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = ObsidianTokens.TextPrimary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                            if (snapshot.transfer.ulSpeedBytesPerSec > 0L) {
-                                TabularText(
-                                    text = "↑ ${Formatters.speed(snapshot.transfer.ulSpeedBytesPerSec)}",
-                                    style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.Emerald)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 10.dp, top = 11.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Downloads",
+                                            fontSize = 11.sp,
+                                            color = ObsidianTokens.TextSecondary
+                                        )
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val activeDl = snapshot.transfer.activeDownloading
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color(0x1CFFFFFF)
+                                            ) {
+                                                Text(
+                                                    text = if (activeDl > 0) "$activeDl active" else "Idle",
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = if (activeDl > 0) ObsidianTokens.Emerald else ObsidianTokens.TextSecondary,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                onClick = {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onTogglePauseAll()
+                                                },
+                                                shape = CircleShape,
+                                                color = Color(0x1AFFFFFF),
+                                                modifier = Modifier.size(22.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = if (pauseAll) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                        contentDescription = if (pauseAll) "Pause" else "Resume",
+                                                        tint = if (pauseAll) ObsidianTokens.TextPrimary else ObsidianTokens.Emerald,
+                                                        modifier = Modifier.size(12.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(2.dp))
+                                    TabularText(
+                                        text = Formatters.speed(snapshot.transfer.dlSpeedBytesPerSec),
+                                        style = TextStyle(
+                                            fontSize = 21.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ObsidianTokens.TextPrimary
+                                        )
+                                    )
+                                }
+                                MinimalWaveSparkline(
+                                    samples = slicedDown,
+                                    accentColor = if (altActive) ObsidianTokens.Amber else ObsidianTokens.Emerald,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(24.dp)
                                 )
                             }
                         }
-                        Spacer(Modifier.weight(1f))
-                        Spacer(Modifier.height(10.dp))
-                        SpeedSparkline(
-                            downSamples = slicedDown,
-                            upSamples = slicedUp,
-                            modifier = Modifier.height(34.dp),
-                            onScrubIndex = { scrubbedIdx = it }
+
+                        // Razor-thin vertical divider
+                        Box(
+                            modifier = Modifier
+                                .width(1.dp)
+                                .fillMaxHeight()
+                                .background(Color(0x14FFFFFF))
                         )
+
+                        // Right 42%: Compact Circular Storage Gauge
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.End
+                                .weight(0.42f)
+                                .fillMaxHeight()
+                                .padding(horizontal = 11.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(9.dp)
                         ) {
-                            val labels = listOf("1m", "10m", "1h")
-                            Text(
-                                text = labels[sparklineRange],
-                                fontSize = 9.sp,
-                                color = ObsidianTokens.TextMuted,
-                                modifier = Modifier.clickable {
-                                    sparklineRange = (sparklineRange + 1) % 3
-                                    scrubbedIdx = null
-                                }
+                            CircularStorageGauge(
+                                progress = worstDisk?.usedFraction ?: 0f,
+                                label = worstDisk?.let { "${(it.usedFraction * 100).toInt()}%" } ?: "—",
+                                accentColor = if (worstDisk != null) diskAccent else ObsidianTokens.TextMuted,
+                                size = 50.dp,
+                                strokeWidth = 5.dp
                             )
-                        }
-                    }
-
-                    // Right: Storage Circular Gauge card
-                    BentoCard(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        contentPadding = 16.dp
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            if (worstDisk == null) {
-                                CircularStorageGauge(
-                                    progress = 0f,
-                                    label = "—",
-                                    accentColor = ObsidianTokens.TextMuted,
-                                    size = 86.dp
-                                )
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = "No drives",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ObsidianTokens.TextSecondary
-                                )
-                            } else {
-                                CircularStorageGauge(
-                                    progress = worstDisk.usedFraction,
-                                    label = "${(worstDisk.usedFraction * 100).toInt()}%",
-                                    accentColor = diskAccent,
-                                    size = 86.dp
-                                )
-                                Spacer(Modifier.height(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 TabularText(
-                                    text = "${Formatters.bytes(worstDisk.freeBytes)} free",
+                                    text = worstDisk?.let { Formatters.bytes(it.freeBytes) } ?: "—",
                                     style = TextStyle(
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = ObsidianTokens.TextPrimary
-                                    )
+                                    ),
+                                    maxLines = 1
                                 )
-                                Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = worstDisk.path.ifBlank { "/storage" },
-                                    fontSize = 11.sp,
+                                    text = if (snapshot.disks.size > 1) "free • ${snapshot.disks.size} drives" else "free",
+                                    fontSize = 9.5.sp,
                                     color = ObsidianTokens.TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -460,7 +602,92 @@ fun CockpitScreen(
                 }
             }
 
-            // B2 Services 4-tile horizontal strip with brand badges
+            // OPTION B — 3. Compact Jellyfin Continue Watching Strip (above the fold!)
+            if (snapshot.health[ServiceType.JELLYFIN]?.configured == true) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    val jf = snapshot.jellyfinPulse
+                    val resume = jf.resumeItems.firstOrNull()
+                    val matchedResumeSeries = resume?.let { r ->
+                        seriesList.firstOrNull { r.title.contains(it.title, ignoreCase = true) || it.title.contains(r.title, ignoreCase = true) }
+                    }
+                    val matchedResumeMovie = resume?.let { r ->
+                        moviesList.firstOrNull { r.title.contains(it.title, ignoreCase = true) || it.title.contains(r.title, ignoreCase = true) }
+                    }
+                    BentoCard(
+                        onClick = { showJellyfinSheet = true },
+                        contentPadding = 10.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (posterLoader != null && (matchedResumeSeries != null || matchedResumeMovie != null)) {
+                                PosterImage(
+                                    loader = posterLoader,
+                                    url = matchedResumeSeries?.posterUrl ?: matchedResumeMovie?.posterUrl,
+                                    fallbackUrl = matchedResumeSeries?.fallbackPosterUrl ?: matchedResumeMovie?.fallbackPosterUrl,
+                                    title = resume?.title ?: "Jellyfin",
+                                    apiKey = if (matchedResumeSeries != null) sonarrApiKey else radarrApiKey,
+                                    allowSelfSignedTls = if (matchedResumeSeries != null) sonarrAllowSelfSigned else radarrAllowSelfSigned,
+                                    cornerRadius = 10.dp,
+                                    modifier = Modifier
+                                        .width(36.dp)
+                                        .height(48.dp)
+                                )
+                            } else {
+                                ServiceBrandBadge(service = ServiceType.JELLYFIN, size = 36.dp)
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "JELLYFIN • ${jf.activeStreams} STREAM${if (jf.activeStreams == 1) "" else "S"}",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = 0.7.sp,
+                                    color = ObsidianTokens.Violet
+                                )
+                                Text(
+                                    text = resume?.title ?: "${jf.movieCount} movies • ${jf.seriesCount} shows",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = ObsidianTokens.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${jf.movieCount} movies • ${jf.seriesCount} shows",
+                                    fontSize = 10.5.sp,
+                                    color = ObsidianTokens.TextMuted,
+                                    maxLines = 1
+                                )
+                            }
+                            Surface(
+                                onClick = {
+                                    if (resume != null) {
+                                        onOpenJellyfin(resume.id, resume.title, resume.type.equals("Movie", ignoreCase = true))
+                                    } else {
+                                        showJellyfinSheet = true
+                                    }
+                                },
+                                shape = CircleShape,
+                                color = ObsidianTokens.VioletDim,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Open Jellyfin",
+                                        tint = ObsidianTokens.Violet,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // OPTION B — 4. Services 4-Tile Row with Real Custom Vector Brand Logos
             item(span = { GridItemSpan(maxLineSpan) }) {
                 val coreServices = listOf(
                     ServiceType.SONARR,
@@ -482,7 +709,7 @@ fun CockpitScreen(
                     if (displayedServices.size <= 4) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             displayedServices.forEach { type ->
                                 val h = snapshot.health[type]
@@ -504,7 +731,7 @@ fun CockpitScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        ServiceBrandBadge(service = type, size = 36.dp, dimmed = !configured)
+                                        ServiceBrandBadge(service = type, size = 30.dp, dimmed = !configured)
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             text = if (type == ServiceType.QBITTORRENT) "qBit" else type.label,
@@ -517,9 +744,9 @@ fun CockpitScreen(
                                         Spacer(Modifier.height(2.dp))
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            StatusDot(color = dotColor, size = 5.dp)
+                                            StatusDot(color = dotColor, size = 4.5.dp)
                                             TabularText(
                                                 text = when {
                                                     !configured -> "Off"
@@ -528,7 +755,7 @@ fun CockpitScreen(
                                                     online -> "OK"
                                                     else -> "Err"
                                                 },
-                                                style = TextStyle(fontSize = 9.5.sp, color = ObsidianTokens.TextMuted)
+                                                style = TextStyle(fontSize = 9.sp, color = ObsidianTokens.TextMuted)
                                             )
                                         }
                                     }
@@ -536,7 +763,7 @@ fun CockpitScreen(
                             }
                         }
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(displayedServices, key = { it.name }) { type ->
                                 val h = snapshot.health[type]
                                 val online = h?.online == true
@@ -549,7 +776,7 @@ fun CockpitScreen(
                                     else -> ObsidianTokens.Rose
                                 }
                                 BentoCard(
-                                    modifier = Modifier.width(84.dp),
+                                    modifier = Modifier.width(80.dp),
                                     contentPadding = 10.dp,
                                     onClick = { onOpenServiceSetup(type) }
                                 ) {
@@ -557,7 +784,7 @@ fun CockpitScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally
                                     ) {
-                                        ServiceBrandBadge(service = type, size = 36.dp, dimmed = !configured)
+                                        ServiceBrandBadge(service = type, size = 30.dp, dimmed = !configured)
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             text = if (type == ServiceType.QBITTORRENT) "qBit" else type.label,
@@ -570,9 +797,9 @@ fun CockpitScreen(
                                         Spacer(Modifier.height(2.dp))
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                                         ) {
-                                            StatusDot(color = dotColor, size = 5.dp)
+                                            StatusDot(color = dotColor, size = 4.5.dp)
                                             TabularText(
                                                 text = when {
                                                     !configured -> "Off"
@@ -581,7 +808,7 @@ fun CockpitScreen(
                                                     online -> "OK"
                                                     else -> "Err"
                                                 },
-                                                style = TextStyle(fontSize = 9.5.sp, color = ObsidianTokens.TextMuted)
+                                                style = TextStyle(fontSize = 9.sp, color = ObsidianTokens.TextMuted)
                                             )
                                         }
                                     }
@@ -592,13 +819,64 @@ fun CockpitScreen(
                 }
             }
 
+            // OPTION B — 5. Library Recently Added Poster Strip
+            if (posterLoader != null && (seriesList.isNotEmpty() || moviesList.isNotEmpty())) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    val previewPosters = remember(seriesList, moviesList) {
+                        buildList {
+                            seriesList.take(3).forEach {
+                                add(Triple(it.title, it.posterUrl to it.fallbackPosterUrl, sonarrApiKey to sonarrAllowSelfSigned))
+                            }
+                            moviesList.take(3).forEach {
+                                add(Triple(it.title, it.posterUrl to it.fallbackPosterUrl, radarrApiKey to radarrAllowSelfSigned))
+                            }
+                        }.take(6)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
+                                Text("Library", style = MaterialTheme.typography.titleMedium, color = ObsidianTokens.TextPrimary)
+                                Text("Recently Added", fontSize = 12.sp, color = ObsidianTokens.TextMuted)
+                            }
+                            Text(
+                                text = "View all",
+                                fontSize = 11.sp,
+                                color = ObsidianTokens.TextSecondary,
+                                modifier = Modifier.clickable { onOpenLibrary() }
+                            )
+                        }
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(previewPosters, key = { it.first }) { (title, urls, auth) ->
+                                PosterImage(
+                                    loader = posterLoader,
+                                    url = urls.first,
+                                    fallbackUrl = urls.second,
+                                    title = title,
+                                    apiKey = auth.first,
+                                    allowSelfSignedTls = auth.second,
+                                    cornerRadius = 16.dp,
+                                    modifier = Modifier
+                                        .width(104.dp)
+                                        .height(142.dp)
+                                        .clickable { onOpenLibrary() }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (!hasAnyConfigured) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    BentoCard(accentGlow = ObsidianTokens.Cyan, borderColor = ObsidianTokens.Cyan.copy(alpha = 0.35f)) {
+                    BentoCard(accentGlow = ObsidianTokens.Cyan) {
                         Text("Connect your self-hosted stack", style = MaterialTheme.typography.titleMedium)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Tap any service chip inside the Hero card above to enter your Local URL, optional Tailscale/Remote URL, and API key. Everything stays encrypted on-device.",
+                            text = "Tap any service tile above to enter your Local URL, optional Tailscale/Remote URL, and API key. Everything stays encrypted on-device.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ObsidianTokens.TextSecondary
                         )
@@ -606,109 +884,10 @@ fun CockpitScreen(
                 }
             }
 
-            visibleCards.filterNot { it == CockpitCardId.HERO }.forEach { cardId ->
+            visibleCards.filterNot { it == CockpitCardId.HERO || it == CockpitCardId.JELLYFIN_STORAGE }.forEach { cardId ->
                 when (cardId) {
                     CockpitCardId.HERO -> Unit
-
-                    CockpitCardId.JELLYFIN_STORAGE -> {
-                        // Balanced 2-column Bento row: Jellyfin Pulse + Storage Overview
-                        item(key = "card_jf_storage") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(IntrinsicSize.Max),
-                                horizontalArrangement = Arrangement.spacedBy(ObsidianTokens.GridGap)
-                            ) {
-                                // Jellyfin Pulse Tile
-                                BentoCard(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                    accentGlow = ObsidianTokens.Violet,
-                                    onClick = { showJellyfinSheet = true }
-                                ) {
-                                    Text("JELLYFIN", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Violet)
-                                    Spacer(Modifier.height(6.dp))
-                                    TabularText(
-                                        text = "${snapshot.jellyfinPulse.activeStreams}",
-                                        style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
-                                    )
-                                    Text(
-                                        text = if (snapshot.jellyfinPulse.activeStreams == 1) "active stream" else "active streams",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = ObsidianTokens.TextSecondary
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                    Spacer(Modifier.height(6.dp))
-                                    val firstResume = snapshot.jellyfinPulse.resumeItems.firstOrNull()
-                                    if (firstResume != null) {
-                                        Text(
-                                            text = "▶ ${firstResume.title}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianTokens.Violet,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                    }
-                                    TabularText(
-                                        text = "${snapshot.jellyfinPulse.movieCount} movies • ${snapshot.jellyfinPulse.seriesCount} shows",
-                                        style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextMuted),
-                                        maxLines = 1
-                                    )
-                                }
-
-                                // Primary Disk Tile
-                                val worstDisk = snapshot.disks.minByOrNull { it.freeFraction }
-                                val diskAccent = when (worstDisk?.warningLevel) {
-                                    DiskWarningLevel.CRITICAL -> ObsidianTokens.Rose
-                                    DiskWarningLevel.LOW -> ObsidianTokens.Amber
-                                    else -> ObsidianTokens.Emerald
-                                }
-                                BentoCard(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                    accentGlow = if (worstDisk != null) diskAccent else null
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Rounded.Storage, contentDescription = null, tint = diskAccent, modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("STORAGE", style = MaterialTheme.typography.labelSmall, color = diskAccent)
-                                    }
-                                    Spacer(Modifier.height(6.dp))
-                                    if (worstDisk == null) {
-                                        Text(
-                                            text = "No drives reported",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = ObsidianTokens.TextMuted
-                                        )
-                                    } else {
-                                        TabularText(
-                                            text = "${(worstDisk.freeFraction * 100).toInt()}%",
-                                            style = TextStyle(fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ObsidianTokens.TextPrimary)
-                                        )
-                                        Text(
-                                            text = "${Formatters.bytes(worstDisk.freeBytes)} free",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = diskAccent
-                                        )
-                                        Spacer(Modifier.weight(1f))
-                                        Spacer(Modifier.height(6.dp))
-                                        BentoProgressBar(progress = worstDisk.usedFraction, color = diskAccent, height = 5.dp)
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(
-                                            text = "${worstDisk.label} (${snapshot.disks.size} mounts)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = ObsidianTokens.TextMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    CockpitCardId.JELLYFIN_STORAGE -> Unit
 
                     CockpitCardId.HEALTH_CHECKS -> {
                         if (snapshot.healthChecks.isNotEmpty()) {
@@ -838,70 +1017,94 @@ fun CockpitScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = ObsidianTokens.Cyan, modifier = Modifier.size(15.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("UPCOMING (7 DAYS)", style = MaterialTheme.typography.labelSmall, color = ObsidianTokens.Cyan)
-                                        }
+                                        Text(
+                                            "UPCOMING · 7 DAYS",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ObsidianTokens.TextSecondary
+                                        )
                                         Surface(
                                             onClick = {
                                                 onLoadMonthCalendar()
                                                 showMonthCalendar = true
                                             },
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = ObsidianTokens.CyanDim,
-                                            border = BorderStroke(1.dp, ObsidianTokens.Cyan.copy(alpha = 0.35f))
+                                            shape = RoundedCornerShape(50),
+                                            color = Color(0x16FFFFFF)
                                         ) {
                                             Text(
-                                                text = "Month / .ics",
+                                                text = "Month · .ics",
                                                 fontSize = 10.sp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = ObsidianTokens.Cyan,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                fontWeight = FontWeight.Medium,
+                                                color = ObsidianTokens.TextPrimary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.height(8.dp))
+                                    Spacer(Modifier.height(10.dp))
                                     snapshot.calendar.forEachIndexed { idx, entry ->
+                                        val calSeries = seriesList.firstOrNull { entry.title.equals(it.title, ignoreCase = true) || entry.title.contains(it.title, ignoreCase = true) }
+                                        val calMovie = moviesList.firstOrNull { entry.title.equals(it.title, ignoreCase = true) || entry.title.contains(it.title, ignoreCase = true) }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                                StatusDot(
-                                                    color = when {
-                                                        entry.hasFile -> ObsidianTokens.Emerald
-                                                        entry.source == ServiceType.SONARR -> ObsidianTokens.Cyan
-                                                        else -> ObsidianTokens.Violet
-                                                    },
-                                                    size = 6.dp
+                                            if (posterLoader != null && (calSeries != null || calMovie != null)) {
+                                                PosterImage(
+                                                    loader = posterLoader,
+                                                    url = calSeries?.posterUrl ?: calMovie?.posterUrl,
+                                                    fallbackUrl = calSeries?.fallbackPosterUrl ?: calMovie?.fallbackPosterUrl,
+                                                    title = entry.title,
+                                                    apiKey = if (calSeries != null) sonarrApiKey else radarrApiKey,
+                                                    allowSelfSignedTls = if (calSeries != null) sonarrAllowSelfSigned else radarrAllowSelfSigned,
+                                                    cornerRadius = 8.dp,
+                                                    modifier = Modifier
+                                                        .width(30.dp)
+                                                        .height(40.dp)
                                                 )
-                                                Spacer(Modifier.width(8.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = entry.title,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = ObsidianTokens.TextPrimary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    Text(
-                                                        text = entry.subtitle,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = ObsidianTokens.TextMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .width(3.dp)
+                                                        .height(28.dp)
+                                                        .clip(RoundedCornerShape(50))
+                                                        .background(
+                                                            when {
+                                                                entry.hasFile -> ObsidianTokens.Emerald
+                                                                entry.source == ServiceType.SONARR -> ObsidianTokens.Cyan
+                                                                else -> ObsidianTokens.Violet
+                                                            }
+                                                        )
+                                                )
                                             }
-                                            Spacer(Modifier.width(8.dp))
-                                            TabularText(
-                                                text = entry.date,
-                                                style = TextStyle(fontSize = 10.sp, color = ObsidianTokens.TextSecondary)
-                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = entry.title,
+                                                    fontSize = 12.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = ObsidianTokens.TextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = entry.subtitle,
+                                                    fontSize = 10.5.sp,
+                                                    color = ObsidianTokens.TextMuted,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color(0x14FFFFFF)
+                                            ) {
+                                                TabularText(
+                                                    text = entry.date.take(10),
+                                                    style = TextStyle(fontSize = 9.5.sp, color = ObsidianTokens.TextSecondary),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
                                         }
-                                        if (idx < snapshot.calendar.lastIndex) Spacer(Modifier.height(6.dp))
+                                        if (idx < snapshot.calendar.lastIndex) Spacer(Modifier.height(8.dp))
                                     }
                                 }
                             }

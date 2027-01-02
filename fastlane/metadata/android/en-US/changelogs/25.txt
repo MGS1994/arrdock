@@ -1,0 +1,6 @@
+- Rebuilt Cockpit with Option B — Sleek Unified Metric Strip layout matching the B2 Tonal Cinema Hybrid design
+- Added Cinematic UP NEXT Hero Carousel (swipe/tap between Up Next, Jellyfin Live, and Continue Watching with real poster artwork)
+- Replaced dual tall hero boxes and duplicate Storage card with one ultra-sleek Unified Dual-Metric Strip (Downloads with edge-to-edge gradient wave | compact circular Storage ring gauge)
+- Added compact Jellyfin Continue Watching strip and Library Recently Added poster strip right on the Cockpit
+- Replaced generic letter circles with crisp custom vector brand logos for Sonarr, Radarr, qBittorrent, and Jellyfin (shared across Cockpit & Settings)
+- Restyled Upcoming 7 Days with mini poster thumbnails and soft tonal Month · .ics and date pills, plus a slimmer frosted glass floating dock
