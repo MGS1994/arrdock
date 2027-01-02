@@ -23,12 +23,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
@@ -470,16 +472,52 @@ fun QueueScreen(
                     }
                 }
             } else if (filtered.isEmpty()) {
-                BentoCard(modifier = Modifier.padding(horizontal = ObsidianTokens.ScreenPadding)) {
-                    Text(
-                        text = when {
-                            torrents.isEmpty() -> "No active torrents in queue."
-                            searchQuery.isNotBlank() -> "No torrents match \"$searchQuery\"."
-                            else -> "No torrents match \"${filter.label}\"."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ObsidianTokens.TextSecondary
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = ObsidianTokens.ScreenPadding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    BentoCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = 24.dp
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = ObsidianTokens.TealSurface,
+                                modifier = Modifier.size(52.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = null,
+                                        tint = ObsidianTokens.Emerald,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = when {
+                                    torrents.isEmpty() -> "Queue is idle"
+                                    searchQuery.isNotBlank() -> "No matches for \"$searchQuery\""
+                                    else -> "No ${filter.label.lowercase()} torrents"
+                                },
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ObsidianTokens.TextPrimary
+                            )
+                            Text(
+                                text = "Share a magnet link or open a .torrent file to send it straight to qBittorrent.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ObsidianTokens.TextMuted,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                    }
                 }
             } else {
                 LazyColumn(

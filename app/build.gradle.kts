@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.arrdock"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "2.2.0"
+        versionCode = 24
+        versionName = "2.3.0"
 
         // Override via -PgithubRepo="owner/repo" in GitHub Actions if forked.
         val githubRepo = (project.findProperty("githubRepo") as String?) ?: "MGS1994/arrdock"

@@ -978,53 +978,48 @@ private fun FloatingObsidianNavBar(
     activeTab: ArrDockTab,
     onSelectTab: (ArrDockTab) -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 24.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = ObsidianTokens.CardSurfaceSolid.copy(alpha = 0.94f),
-            border = BorderStroke(
-                width = 1.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(ObsidianTokens.TopEdgeSheen, ObsidianTokens.CardBorder)
-                )
-            ),
-            shadowElevation = 12.dp
+            shape = RoundedCornerShape(32.dp),
+            color = ObsidianTokens.DockSurface,
+            border = BorderStroke(0.8.dp, ObsidianTokens.TopEdgeSheen),
+            shadowElevation = 14.dp
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ArrDockTab.entries.forEach { tab ->
                     val selected = activeTab == tab
                     val bgColor by animateColorAsState(
-                        targetValue = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
+                        targetValue = if (selected) ObsidianTokens.ActivePillSurface else Color.Transparent,
                         animationSpec = tween(durationMillis = 200),
                         label = "nav_bg"
                     )
                     val fgColor by animateColorAsState(
-                        targetValue = if (selected) accent else ObsidianTokens.TextMuted,
+                        targetValue = if (selected) ObsidianTokens.ActivePillContent else ObsidianTokens.TextSecondary,
                         animationSpec = tween(durationMillis = 200),
                         label = "nav_fg"
                     )
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
+                            .weight(1f)
+                            .clip(RoundedCornerShape(26.dp))
                             .background(bgColor)
                             .clickable { onSelectTab(tab) }
-                            .padding(horizontal = if (selected) 14.dp else 12.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Icon(
                             imageVector = tab.icon,
@@ -1032,15 +1027,13 @@ private fun FloatingObsidianNavBar(
                             tint = fgColor,
                             modifier = Modifier.size(20.dp)
                         )
-                        if (selected) {
-                            Text(
-                                text = tab.label,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = fgColor,
-                                maxLines = 1
-                            )
-                        }
+                        Text(
+                            text = if (tab == ArrDockTab.COCKPIT) "Home" else tab.label,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = fgColor,
+                            maxLines = 1
+                        )
                     }
                 }
             }

@@ -56,46 +56,131 @@ fun BentoCard(
     modifier: Modifier = Modifier,
     borderColor: Color = ObsidianTokens.CardBorder,
     accentGlow: Color? = null,
+    containerColor: Color? = null,
     onClick: (() -> Unit)? = null,
-    contentPadding: Dp = 15.dp,
+    contentPadding: Dp = 16.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(ObsidianTokens.CardRadius)
     val isPureBlack = LocalOledPureBlack.current
-    val bgBrush = if (accentGlow != null) {
+    val baseSurface = containerColor ?: when {
+        isPureBlack -> Color(0xFF0A0C10)
+        accentGlow != null -> ObsidianTokens.CardSurfaceSolid
+        else -> ObsidianTokens.CardSurfaceSolid
+    }
+    val bgBrush = if (accentGlow != null && containerColor == null) {
         Brush.verticalGradient(
             colors = listOf(
-                accentGlow.copy(alpha = if (isPureBlack) 0.11f else 0.14f),
-                if (isPureBlack) Color(0xFF06080E) else ObsidianTokens.CardSurfaceElevated.copy(alpha = 0.92f),
-                if (isPureBlack) Color(0xFF030407) else ObsidianTokens.CardSurface
+                accentGlow.copy(alpha = if (isPureBlack) 0.08f else 0.10f),
+                baseSurface
             )
         )
     } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                if (isPureBlack) Color(0xFF080A0F) else ObsidianTokens.CardSurfaceElevated,
-                if (isPureBlack) Color(0xFF040507) else ObsidianTokens.CardSurface
-            )
-        )
+        Brush.verticalGradient(colors = listOf(baseSurface, baseSurface))
     }
-    val topEdge = if (accentGlow != null) {
-        accentGlow.copy(alpha = 0.42f)
-    } else {
-        ObsidianTokens.TopEdgeSheen
-    }
-    val borderBrush = Brush.verticalGradient(
-        colors = listOf(topEdge, borderColor, borderColor.copy(alpha = 0.65f))
-    )
+    val subtleBorder = if (isPureBlack) Color(0x14FFFFFF) else borderColor
 
     Box(
         modifier = modifier
             .clip(shape)
             .background(bgBrush)
-            .border(BorderStroke(1.dp, borderBrush), shape)
+            .border(BorderStroke(0.8.dp, subtleBorder), shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(contentPadding)
     ) {
         Column(content = content)
+    }
+}
+
+@Composable
+fun CircularStorageGauge(
+    progress: Float,
+    label: String,
+    accentColor: Color = ObsidianTokens.Cyan,
+    size: Dp = 84.dp,
+    strokeWidth: Dp = 8.dp,
+    modifier: Modifier = Modifier
+) {
+    val animated by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 550),
+        label = "storage_ring"
+    )
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.size(size)) {
+            val stroke = strokeWidth.toPx()
+            val inset = stroke / 2f
+            val arcSize = androidx.compose.ui.geometry.Size(this.size.width - stroke, this.size.height - stroke)
+            val topLeft = Offset(inset, inset)
+            drawArc(
+                color = Color(0x1FFFFFFF),
+                startAngle = 0f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round)
+            )
+            if (animated > 0.005f) {
+                drawArc(
+                    color = accentColor,
+                    startAngle = -90f,
+                    sweepAngle = 360f * animated,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = stroke, cap = StrokeCap.Round)
+                )
+            }
+        }
+        TabularText(
+            text = label,
+            style = TextStyle(
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+        )
+    }
+}
+
+@Composable
+fun ServiceBrandBadge(
+    service: io.github.arrdock.core.model.ServiceType,
+    size: Dp = 36.dp,
+    dimmed: Boolean = false
+) {
+    val (bg, fg, tag) = when (service) {
+        io.github.arrdock.core.model.ServiceType.SONARR -> Triple(Color(0xFF1A2B36), Color(0xFF60C8F5), "SN")
+        io.github.arrdock.core.model.ServiceType.RADARR -> Triple(Color(0xFF2D2518), Color(0xFFFBBF24), "RD")
+        io.github.arrdock.core.model.ServiceType.QBITTORRENT -> Triple(Color(0xFF1B2B40), Color(0xFF60A5FA), "qb")
+        io.github.arrdock.core.model.ServiceType.JELLYFIN -> Triple(Color(0xFF241E38), Color(0xFFA78BFA), "JF")
+        io.github.arrdock.core.model.ServiceType.PROWLARR -> Triple(Color(0xFF332018), Color(0xFFFB923C), "PR")
+        io.github.arrdock.core.model.ServiceType.JELLYSEERR -> Triple(Color(0xFF1D223A), Color(0xFF818CF8), "SR")
+        io.github.arrdock.core.model.ServiceType.BAZARR -> Triple(Color(0xFF1A2E2A), Color(0xFF5EEAD4), "BZ")
+        io.github.arrdock.core.model.ServiceType.SABNZBD -> Triple(Color(0xFF302617), Color(0xFFFACC15), "SB")
+        io.github.arrdock.core.model.ServiceType.TRANSMISSION -> Triple(Color(0xFF331D22), Color(0xFFFB7185), "TR")
+        io.github.arrdock.core.model.ServiceType.ROMARR -> Triple(Color(0xFF2E261A), Color(0xFFFCD34D), "RM")
+        io.github.arrdock.core.model.ServiceType.LIDARR -> Triple(Color(0xFF182E24), Color(0xFF6EE7B7), "LD")
+        io.github.arrdock.core.model.ServiceType.READARR -> Triple(Color(0xFF1B2732), Color(0xFF7DD3FC), "RE")
+    }
+    val finalBg = if (dimmed) Color(0xFF1D2129) else bg
+    val finalFg = if (dimmed) ObsidianTokens.TextMuted else fg
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(finalBg)
+            .border(0.8.dp, finalFg.copy(alpha = if (dimmed) 0.12f else 0.28f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = tag,
+            fontSize = (size.value * 0.34f).sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = finalFg,
+            letterSpacing = (-0.5).sp
+        )
     }
 }
 

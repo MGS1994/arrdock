@@ -103,6 +103,7 @@ import io.github.arrdock.BuildConfig
 import io.github.arrdock.core.design.BentoProgressBar
 import io.github.arrdock.core.design.LocalOledPureBlack
 import io.github.arrdock.core.design.ObsidianTokens
+import io.github.arrdock.core.design.ServiceBrandBadge
 import io.github.arrdock.core.design.StatusDot
 import io.github.arrdock.core.media.JellyfinClientPickerSheet
 import io.github.arrdock.core.media.JellyfinLauncher
@@ -471,7 +472,7 @@ fun SettingsScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        ServiceIconTile(icon = serviceIcon(type), tint = svcColor)
+                                        ServiceBrandBadge(service = type, size = 38.dp, dimmed = false)
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = type.label,
@@ -548,11 +549,7 @@ fun SettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            ServiceIconTile(
-                                                icon = serviceIcon(type),
-                                                tint = ObsidianTokens.TextMuted,
-                                                dimmed = true
-                                            )
+                                            ServiceBrandBadge(service = type, size = 38.dp, dimmed = true)
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
                                                     text = type.label,

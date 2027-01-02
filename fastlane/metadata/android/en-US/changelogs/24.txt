@@ -1,0 +1,5 @@
+- Full B2 Tonal Cinema Hybrid UI redesign: calm matte slate canvas (#0B0D11), borderless 24dp tonal cards, soft desaturated accents, and zero neon wireframe clutter
+- Redesigned Cockpit hero: equal-height Downloads card (live speed, active badge, Pause/Alt controls, sparkline) paired with a new Circular Storage Ring Gauge, plus a scrollable Services row with circular brand badges
+- Upgraded Floating Frosted Glass Dock with white active capsule highlight (Home, Queue, Library, Settings)
+- Centered calm Queue empty state with guidance for magnet links and .torrent files
+- Updated Settings Stack rows with circular service brand badges
